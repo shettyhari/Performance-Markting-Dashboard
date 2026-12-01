@@ -467,3 +467,11 @@ h2{font-weight:700}
 .field input:focus,.field select:focus,.field textarea:focus{border-color:var(--amber);box-shadow:0 0 0 4px rgba(255,176,32,.22)}
 :focus-visible{outline-color:rgba(255,176,32,.8)}
 .jump a:hover{border-color:var(--amber);color:var(--navy)}
+
+/* headline animation (site.js adds .hl and splits the words; .hl-play starts it) */
+.hl .hw{display:inline-block;overflow:hidden;vertical-align:top;padding:0 .02em .14em;margin-bottom:-.14em}
+.hl .hwi{display:inline-block;transform:translateY(110%);opacity:0;transition:transform .8s cubic-bezier(.16,.84,.3,1),opacity .6s ease}
+.hl.hl-play .hwi{transform:none;opacity:1}
+.hl .grad-text{background-size:0% 100%;background-repeat:no-repeat;transition:background-size .9s cubic-bezier(.65,0,.35,1)}
+.hl.hl-play .grad-text{background-size:100% 100%}
+@media (prefers-reduced-motion:reduce){ .hl .hwi{transform:none;opacity:1;transition:none} .hl .grad-text{background-size:100% 100%;transition:none} }

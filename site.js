@@ -45,6 +45,38 @@
     Array.prototype.forEach.call(rev, function (n) { io.observe(n); });
   } else Array.prototype.forEach.call(rev, function (n) { n.classList.add("in"); });
 
+  /* headline animation: every h1 / h2 in the page content rises in word by word (the hero's on load, the rest as they
+     scroll into view); the amber highlight then draws in. The words stay real text; nothing moves with reduced motion. */
+  var still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!still && "IntersectionObserver" in window) {
+    var heads = d.querySelectorAll("main h1, main h2");
+    var split = function (node, st) {
+      Array.prototype.slice.call(node.childNodes).forEach(function (c) {
+        if (c.nodeType === 3) {
+          var parts = c.nodeValue.split(/(\s+)/), frag = d.createDocumentFragment();
+          parts.forEach(function (p) {
+            if (!p) return;
+            if (/^\s+$/.test(p)) { frag.appendChild(d.createTextNode(" ")); return; }
+            var w = d.createElement("span"), wi = d.createElement("span");
+            w.className = "hw"; wi.className = "hwi"; wi.style.transitionDelay = (st.i++ * 60) + "ms"; wi.textContent = p;
+            w.appendChild(wi); frag.appendChild(w);
+          });
+          node.replaceChild(frag, c);
+        } else if (c.nodeType === 1 && c.tagName !== "BR" && c.tagName !== "SVG") split(c, st);
+      });
+    };
+    var hio = new IntersectionObserver(function (es) {
+      es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add("hl-play"); hio.unobserve(e.target); } });
+    }, { rootMargin: "0px 0px -6% 0px", threshold: 0.2 });
+    Array.prototype.forEach.call(heads, function (h) {
+      if (h.closest(".frame, .chat, .legal h2") || (h.tagName === "H2" && h.closest(".legal"))) return;
+      var st = { i: 0 }; split(h, st);
+      h.classList.add("hl");
+      var hi = h.querySelector(".grad-text"); if (hi) hi.style.transitionDelay = (st.i * 60 + 250) + "ms";
+      hio.observe(h);
+    });
+  }
+
   /* CTA clicks for analytics */
   d.addEventListener("click", function (e) {
     var a = e.target.closest && e.target.closest("[data-cta]");
