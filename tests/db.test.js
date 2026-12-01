@@ -39,6 +39,12 @@ test("a confirmed user creates a workspace and becomes its admin; data, token an
     assert.ok(/^lp_api_/.test((await tx.query("select public.create_api_key('api', 'test') as k")).rows[0].k));
     await tx.query("select public.set_org_secret('meta_access_token', 'TEST-TOKEN-1234')");
     assert.strictEqual((await tx.query("select last4 from public.org_secrets")).rows[0].last4, "1234");
+    // a second TeleCRM workspace keeps its token as crm_api_key_<id>; other made-up names stay refused
+    assert.strictEqual((await tx.query("select public.set_org_secret('crm_api_key_2', 'TELE-TWO-5678') as r")).rows[0].r, "saved");
+    assert.strictEqual((await tx.query("select last4 from public.org_secrets where key = 'crm_api_key_2'")).rows[0].last4, "5678");
+    assert.strictEqual((await tx.query("select public.set_org_secret('crm_api_key_2', '') as r")).rows[0].r, "cleared");
+    for (const bad of ["crm_api_key_", "crm_api_key_X", "crm_api_key_2;drop", "crm_api_key_12345678901234567", "crm_token"])
+      assert.ok(await fails(tx.query("savepoint s").then(() => tx.query("select public.set_org_secret($1, 'v')", [bad])).finally(() => tx.query("rollback to savepoint s"))), bad);
   });
   B = (await as("bob", null, (tx) => tx.query("select public.create_organization('Beta Ltd', 'AED', 240, 'Zoho', array['B1']) as id"))).rows[0].id;
 });

@@ -171,3 +171,95 @@ test("API: /api/crm?op=status returns CRM status and schedule settings", async (
     global.fetch = origFetch;
   }
 });
+
+/* ---------- several TeleCRM workspaces into one Qlarity workspace ---------- */
+test("CRM accounts: main TeleCRM plus extra TeleCRM workspaces, each with its own vault key and source label", () => {
+  const S = { crmProvider: "TeleCRM", crmEnterpriseId: "ENT-1", crmPrimaryLabel: "North", crmExtra: [
+    { id: "2", label: "South", enterpriseId: "ENT-2", file: "CRM API · South" },
+    { id: "3", label: "West", enterpriseId: "ENT-3", file: "CRM API · South" },   // same label file → gets its own
+    { id: "Bad id!", label: "Ignored" }, { id: "2", label: "Duplicate id" }] };
+  const a = CRMLib.crmAccounts(S);
+  assert.deepStrictEqual(a.map((x) => [x.id, x.label, x.secret, x.file, x.S.crmEnterpriseId]), [
+    ["", "North", "crm_api_key", "CRM API · auto-sync", "ENT-1"],
+    ["2", "South", "crm_api_key_2", "CRM API · South", "ENT-2"],
+    ["3", "West", "crm_api_key_3", "CRM API · TeleCRM 3", "ENT-3"]]);
+  // other CRMs have one account only: the extra list is TeleCRM's
+  assert.strictEqual(CRMLib.crmAccounts(Object.assign({}, S, { crmProvider: "HubSpot" })).length, 1);
+});
+
+function fakeDb(existing) {
+  const store = { posted: [], uploads: [] };
+  const jsonResp = (b, range) => ({ ok: true, status: 200, headers: { get: () => range || "0-0/1" }, text: async () => JSON.stringify(b), json: async () => b });
+  const fn = async (url, opts) => {
+    const s = decodeURIComponent(String(url));
+    if (s.indexOf("/rest/v1/crm_leads?select=lead_id,created_on") >= 0) return jsonResp(existing.filter((r) => s.indexOf('"' + r.lead_id + '"') >= 0));
+    if (s.indexOf("/rest/v1/uploads?select=") >= 0) return jsonResp([]);
+    if (s.indexOf("/rest/v1/uploads") >= 0 && opts && opts.method === "POST") { store.uploads.push(JSON.parse(opts.body)[0]); return jsonResp([{ id: 100 + store.uploads.length }]); }
+    if (s.indexOf("/rest/v1/rpc/lead_keys") >= 0) return jsonResp(JSON.parse(opts.body).vals.map(() => "h"));
+    if (s.indexOf("/rest/v1/crm_leads?on_conflict") >= 0) { store.posted.push(...JSON.parse(opts.body)); return jsonResp([]); }
+    if (s.indexOf("/rest/v1/crm_leads?select=lead_id&upload_id") >= 0) return jsonResp([], "0-0/" + store.posted.length);
+    return jsonResp([]);
+  };
+  return { store, fn, jsonResp };
+}
+
+test("ingestLeads(): a lead id that already came from another TeleCRM workspace is skipped, never overwritten", async () => {
+  const origFetch = global.fetch;
+  const db = fakeDb([{ lead_id: "SAME-1", source_file: "CRM API · auto-sync", status: "Booked", campaign: "North Promo" }]);
+  global.fetch = db.fn;
+  try {
+    await DB.withOrg(ORG, async () => {
+      const S = { keywords: [["south", "Beta"]] };
+      const r = await CRMLib.ingestLeads([
+        { "Lead id": "SAME-1", "Status": "New", "Facebook Campaign Name": "South Promo", "Created On": "2026-11-20 10:00:00" },
+        { "Lead id": "S-2", "Status": "New", "Facebook Campaign Name": "South Promo", "Created On": "2026-11-20 11:00:00" }],
+        S, { sourceFile: "CRM API · South", apiSources: ["CRM API · auto-sync", "CRM API · South"] });
+      assert.strictEqual(r.id_clashes, 1);
+      assert.deepStrictEqual(r.id_clash_examples, ["SAME-1"]);
+      assert.strictEqual(r.saved, 1);
+      assert.deepStrictEqual(db.store.posted.map((x) => [x.lead_id, x.source_file]), [["S-2", "CRM API · South"]]);
+    });
+    // the same lead from its own workspace, or pushed / uploaded earlier, updates as before
+    const db2 = fakeDb([{ lead_id: "SAME-1", source_file: "CRM push", status: "New" }]);
+    global.fetch = db2.fn;
+    await DB.withOrg(ORG, async () => {
+      const r = await CRMLib.ingestLeads([{ "Lead id": "SAME-1", "Status": "Booked", "Created On": "2026-11-20 10:00:00" }], {},
+        { sourceFile: "CRM API · South", apiSources: ["CRM API · auto-sync", "CRM API · South"] });
+      assert.strictEqual(r.id_clashes, undefined);
+      assert.strictEqual(r.updated, 1);
+      assert.strictEqual(db2.store.posted[0].status, "Booked");
+    });
+  } finally { global.fetch = origFetch; }
+});
+
+test("syncCrm(): pulls every TeleCRM workspace with its own token and Enterprise ID; one failing doesn't stop the others", async () => {
+  const origFetch = global.fetch;
+  const db = fakeDb([]), calls = [];
+  const keys = { crm_api_key: "TOKEN-NORTH", crm_api_key_2: "TOKEN-SOUTH", crm_api_key_3: "TOKEN-WEST" };
+  global.fetch = async (url, opts) => {
+    const s = String(url);
+    if (s.indexOf("/rest/v1/rpc/get_org_secret") >= 0) return db.jsonResp(keys[JSON.parse(opts.body).p_key] || "");
+    if (s.indexOf("telecrm.in") >= 0) {
+      const ent = (s.match(/enterprise\/([^/]+)\/lead/) || [])[1], auth = opts.headers.Authorization;
+      calls.push([ent, auth]);
+      if (ent === "ENT-3") return { ok: false, status: 401, text: async () => "Unauthorized", json: async () => ({}) };
+      const lead = (id) => ({ id, status: "New", fields: { "Created On": "2026-11-20 10:00:00" } });
+      return db.jsonResp(s.indexOf("skip=0") >= 0 ? (ent === "ENT-1" ? [lead("N-1"), lead("N-2")] : [lead("S-1")]) : []);
+    }
+    return db.fn(url, opts);
+  };
+  try {
+    await DB.withOrg(Object.assign({}, ORG, { id: "00000000-0000-4000-8000-0000000000ab" }), async () => {
+      const S = { crmProvider: "TeleCRM", crmEnterpriseId: "ENT-1", crmPrimaryLabel: "North", crmExtra: [
+        { id: "2", label: "South", enterpriseId: "ENT-2", file: "CRM API · South" }, { id: "3", label: "West", enterpriseId: "ENT-3", file: "CRM API · West" }] };
+      const r = await CRMLib.syncCrm(S, {});
+      assert.deepStrictEqual(calls.filter((c) => c[0]).map((c) => c.join(" ")).filter((v, i, a) => a.indexOf(v) === i),
+        ["ENT-1 Bearer TOKEN-NORTH", "ENT-2 Bearer TOKEN-SOUTH", "ENT-3 Bearer TOKEN-WEST"]);
+      assert.strictEqual(r.done, true);
+      assert.strictEqual(r.saved, 3);
+      assert.deepStrictEqual(r.accounts.map((a) => [a.label, a.saved === undefined ? "error" : a.saved]), [["North", 2], ["South", 1], ["West", "error"]]);
+      assert.ok(/West/.test(r.warning));
+      assert.deepStrictEqual(db.store.posted.map((x) => x.lead_id + "@" + x.source_file), ["N-1@CRM API · auto-sync", "N-2@CRM API · auto-sync", "S-1@CRM API · South"]);
+    });
+  } finally { global.fetch = origFetch; }
+});

@@ -4,7 +4,7 @@
 //   POST /api/crm?op=push  (or header x-push-key) (webhook / n8n push: [ {lead}, ... ] or { "leads": [...] })
 //   POST /api/crm?op=cron&org=<id>                (workspace cron schedule from ec2/fanout.sh)
 const D = require("./_db");
-const { syncCrm, isDueToSync, ingestLeads } = require("./_crmlib");
+const { syncCrm, isDueToSync, ingestLeads, crmAccountStatus } = require("./_crmlib");
 const send = D.send;
 const MAX_LEADS = 5000;
 
@@ -26,9 +26,8 @@ module.exports = D.logged("crm", async function handler(req, res) {
       const org = await D.orgById(req.query && req.query.org);
       if (!org) return send(res, 404, { error: "Unknown workspace" });
       return await D.withOrg(org, async () => {
-        const key = await D.orgSecret("crm_api_key");
-        if (!key) return send(res, 200, { skipped: "No CRM API key set for this workspace." });
         const S = await D.orgSettings();
+        if (!(await crmAccountStatus(S)).some((a) => a.configured)) return send(res, 200, { skipped: "No CRM API key set for this workspace." });
         if (!S.crmAutoSync) return send(res, 200, { skipped: "CRM auto-sync is off (Settings › Data connections)." });
         const due = await isDueToSync(S, "crm");
         if (!due.due) return send(res, 200, { skipped: due.reason });
@@ -41,16 +40,17 @@ module.exports = D.logged("crm", async function handler(req, res) {
     const me = await D.auth(req);
     if (me.error) return send(res, me.status, { error: me.error });
     return await D.withOrg(me.org, async () => {
-      const key = await D.orgSecret("crm_api_key");
       const S = await D.orgSettings();
+      const accounts = await crmAccountStatus(S), main = accounts[0], anyKey = accounts.some((a) => a.configured);
       if (!op || op === "status") {
         return send(res, 200, {
-          configured: !!key,
-          last4: key ? String(key).slice(-4) : "",
+          configured: main.configured,
+          last4: main.last4,
+          accounts,
           crm: D.crm(),
           provider: S.crmProvider || "TeleCRM",
           enterpriseId: S.crmEnterpriseId || "",
-          autoSync: S.crmAutoSync !== false && !!key,
+          autoSync: S.crmAutoSync !== false && anyKey,
           frequency: S.crmSyncFrequency || "30",
           syncHours: S.crmSyncHours || "all",
           syncHour: S.crmSyncHour || "09:00",
@@ -58,7 +58,7 @@ module.exports = D.logged("crm", async function handler(req, res) {
           role: me.role
         });
       }
-      if (!key) return send(res, 400, { error: "No CRM API key set: an admin adds it in Settings › Workspace › Tokens or Settings › Data connections." });
+      if (!anyKey) return send(res, 400, { error: "No CRM API key set: an admin adds it in Settings › Workspace › Tokens or Settings › Data connections." });
       if (me.role !== "admin" && me.role !== "editor") return send(res, 403, { error: "Only admins and editors can do this." });
       if (op === "sync") {
         const out = await syncCrm(S, { from: req.query.from, to: req.query.to, force: true });

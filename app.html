@@ -1255,6 +1255,13 @@ tr.total-bottom td{position:static!important;background:var(--accent-soft)!impor
 .side-sec{color:var(--chrome-muted)}
 body.side-mini .side-sec{border-top-color:var(--chrome-line)}
 .sidebar :focus-visible{outline-color:#fff}
+/* Settings › CRM: extra TeleCRM workspaces */
+.crm-extra{border:1px solid var(--line);border-radius:var(--r-sm);padding:10px 12px;margin-top:10px;background:var(--panel);display:grid;gap:8px}
+.crm-extra-add{border-style:dashed;background:transparent}
+.crm-extra-h{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}
+.crm-extra-h .linkbtn{margin-left:auto}
+.crm-extra-f{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;align-items:center}
+.crm-extra-f input{border:1px solid var(--line);border-radius:var(--r-sm);padding:8px 10px;background:var(--panel);min-width:0}
 /* primary buttons: flat amber with navy text (no gradient) */
 .btn:not(.ghost):not(.danger){background:var(--btn-bg);border-color:var(--btn-bg);color:var(--btn-fg)}
 .btn:not(.ghost):not(.danger):hover{background:var(--btn-hover);border-color:var(--btn-hover);color:var(--btn-fg)}
@@ -2932,9 +2939,9 @@ function crmLoadExtra(){
 function crmDataCols(){
   var R = state.R, D = R.crmData, A = state.raw.crm, H = A[D.head] || [], cc = state.settings.cols.crm, seen = {};
   var dtCols = {}; [cc.created, cc.firstCall].forEach(function(n){ dtCols[clean(n).toLowerCase()] = 1; });
-  var main = {}; [cc.id, cc.created, "name", "full name", "lead name", "first name", "customer name", cc.phone, "mobile", "mobile number", "phone number", "contact number", cc.email, cc.status, cc.owner,
+  var main = {}; [cc.id, cc.created, "name", "full name", "lead name", "first name", "customer name", cc.phone, "mobile", "mobile number", "phone number", "contact number", cc.email, cc.status, "TeleCRM workspace", cc.owner,
     cc.source, cc.campaign, cc.adset, cc.ad, cc.firstCall].forEach(function(n){ main[clean(n).toLowerCase()] = 1; });
-  var prio = [cc.id, cc.created, "name", "full name", "lead name", "first name", "customer name", cc.phone, "mobile", "mobile number", "phone number", "contact number", cc.email, cc.status, cc.owner,
+  var prio = [cc.id, cc.created, "name", "full name", "lead name", "first name", "customer name", cc.phone, "mobile", "mobile number", "phone number", "contact number", cc.email, cc.status, "TeleCRM workspace", cc.owner,
     cc.source, cc.campaign, cc.adset, cc.ad].map(function(n){ return clean(n).toLowerCase(); });
   var mcols = [{k: "mBrand", label: "Brand", t: "text", cls: "nowrap", get: function(r){ return r.x.brand; }},
     {k: "mMatch", label: "Meta ad match", t: "text", cls: "nowrap", get: function(r){ return crmMatchLabel(r.x); },
@@ -4653,7 +4660,7 @@ function connStatusCard(){
     t.main = "Last sync " + ago(crmSync.uploaded_at) + " (" + when(crmSync.uploaded_at) + ")"; }
   else { t.kind = "late"; t.state = "Waiting"; t.main = "Waiting for the first sync run."; }
   var crmProv = S.crmProvider || S.crm_name || "CRM";
-  t.lines.push(crmProv + " · " + (S.crmSyncFrequency ? "every " + S.crmSyncFrequency + " min" : "every 30 min") + (S.crmSyncHours === "working" ? " (working hours)" : " (24/7)"));
+  t.lines.push(crmProv + (crmExtras(S).length ? " · " + (crmExtras(S).length + 1) + " workspaces" : "") + " · " + (S.crmSyncFrequency ? "every " + S.crmSyncFrequency + " min" : "every 30 min") + (S.crmSyncHours === "working" ? " (working hours)" : " (24/7)"));
   if (crmSync) t.lines.push(fInt(crmSync.crm_rows) + " leads stored in database");
 
   var allOk = m.kind === "ok" && (g.kind === "ok" || g.kind === "off") && t.kind === "ok";
@@ -4661,6 +4668,78 @@ function connStatusCard(){
     el("div", {cls: "conn-head"}, el("h3", {text: "Connection status"}), el("span", {cls: "small", text: allOk ? "All configured feeds are running." : "Check the feed marked below."}),
       el("button", {cls: "linkbtn", type: "button", onclick: function(){ sb.histAsked = false; if (state.prov && state.prov.meta) state.prov.meta.status = null; if (state.crm) state.crm.status = null; render(); }}, "Refresh")),
     el("div", {cls: "conn-grid"}, tile(m), tile(g), tile(t)));
+}
+
+/* ---------- several TeleCRM workspaces into one Qlarity workspace ----------
+   S.crmExtra = [{id, label, enterpriseId, file}]; each key lives only in the vault as crm_api_key_<id> (never in settings).
+   The server (api/_crmlib.js crmAccounts) syncs the main account plus these; each account's leads keep their own source label. */
+var CRM_MAIN_FILE = "CRM API · auto-sync";
+function crmIsTele(S){ var p = String(S.crmProvider || S.crm_name || "TeleCRM").toLowerCase(); return p.indexOf("telecrm") >= 0 || p === "crm"; }
+function crmExtras(S){ return crmIsTele(S) && Array.isArray(S.crmExtra) ? S.crmExtra.filter(function(x){ return x && /^[a-z0-9]{1,16}$/.test(String(x.id || "")); }) : []; }
+function crmMainLabel(S){ return String(S.crmPrimaryLabel || "").trim() || (S.crmProvider || "TeleCRM"); }
+/* the name to show for a lead's source label: the TeleCRM workspace it came from, else the label as stored */
+function crmSourceName(file, S){
+  if (file === CRM_MAIN_FILE) return crmMainLabel(S);
+  var x = crmExtras(S).filter(function(e){ return e.file === file; })[0];
+  return x ? x.label : String(file || "");
+}
+function crmSyncText(d, S){
+  var acc = d.accounts || [], line = function(a){ return a.label + ": " + (a.error ? "failed (" + a.error + ")" : a.skipped ? a.skipped : fInt(a.saved || 0) + " leads (" + fInt(a.new_leads || 0) + " new, " + fInt(a.updated || 0) + " updated)"); };
+  var t = acc.length > 1 ? "Synced " + fInt(d.saved || 0) + " leads · " + acc.map(line).join(" · ")
+    : "Synced " + fInt(d.saved || d.received || 0) + " leads from " + (S.crmProvider || "CRM") + " (" + fInt(d.new_leads || 0) + " new, " + fInt(d.updated || 0) + " updated).";
+  if (d.id_clashes) t += " " + fInt(d.id_clashes) + " lead" + (d.id_clashes === 1 ? "" : "s") + " skipped: the same lead id already came from another TeleCRM workspace, so it was not overwritten" +
+    (acc.some(function(a){ return a.id_clash_examples; }) ? " (e.g. " + [].concat.apply([], acc.map(function(a){ return a.id_clash_examples || []; })).slice(0, 3).join(", ") + ")" : "") + ".";
+  return t;
+}
+function crmExtraGroup(S, C, admin, syncNow){
+  var accs = (C.status && C.status.accounts) || [], stOf = function(id){ return accs.filter(function(a){ return a.id === id; })[0] || {}; };
+  var g = el("div", {cls: "group"}, el("h3", {text: "TeleCRM workspaces"}),
+    el("span", {cls: "small", text: "Brands split across more than one TeleCRM workspace? Add each one here: leads from all of them come into this Qlarity workspace and are counted together, each tagged with the TeleCRM workspace it came from. Brands still come from your campaign rules."}));
+  var mainName = el("input", {type: "text", value: S.crmPrimaryLabel || "", placeholder: "e.g. TeleCRM – North brands", maxlength: "40", disabled: admin ? null : true, "aria-label": "Name of the main TeleCRM workspace"});
+  mainName.addEventListener("change", function(){ S.crmPrimaryLabel = mainName.value.trim(); provSave(); toast("Name saved"); render(); });
+  g.appendChild(el("label", {cls: "field rep-field", style: "max-width:360px;margin:10px 0 4px"}, el("span", {cls: "small", text: "Name of the TeleCRM workspace above (shown on its leads)"}), mainName));
+
+  var list = crmExtras(S);
+  var saveKey = function(x, val){
+    return sb.client.rpc("set_org_secret", {p_key: "crm_api_key_" + x.id, p_value: val}).then(function(r){ if (r && r.error) throw r.error; });
+  };
+  list.forEach(function(x){
+    var st = stOf(x.id), ent = el("input", {type: "text", value: x.enterpriseId || "", placeholder: "Enterprise ID", disabled: admin ? null : true, "aria-label": "Enterprise ID for " + x.label});
+    ent.addEventListener("change", function(){ x.enterpriseId = ent.value.trim(); provSave(); toast("Enterprise ID saved"); });
+    var key = el("input", {type: "password", autocomplete: "off", placeholder: st.configured ? "Key is set · paste a new key to replace" : "Paste this workspace's Sync API token", disabled: admin ? null : true, "aria-label": "TeleCRM token for " + x.label});
+    var saveB = el("button", {cls: "btn ghost", type: "button", disabled: admin ? null : true, onclick: function(){
+      var v = key.value.trim(); if (!v){ toast("Paste the token first"); return; }
+      saveKey(x, v).then(function(){ key.value = ""; C.status = null; toast("Token saved · syncing…"); syncNow(); }).catch(function(e){ toast("Not saved: " + (e.message || e)); });
+    }}, "Save & sync");
+    var rm = el("button", {cls: "linkbtn", type: "button", disabled: admin ? null : true, onclick: function(){
+      if (!confirm("Stop syncing “" + x.label + "”? Its token is deleted. Leads already synced from it stay in the dashboard.")) return;
+      saveKey(x, "").catch(function(){}).then(function(){ S.crmExtra = (S.crmExtra || []).filter(function(e){ return e.id !== x.id; }); provSave(); C.status = null; toast("“" + x.label + "” removed"); render(); });
+    }}, "Remove");
+    g.appendChild(el("div", {cls: "crm-extra"},
+      el("div", {cls: "crm-extra-h"}, el("b", {text: x.label}), el("span", {cls: "pill " + (st.configured ? "good" : "warn"), text: st.configured ? "Token ••••" + st.last4 : "No token yet"}), rm),
+      el("div", {cls: "crm-extra-f"}, ent, key, saveB)));
+  });
+
+  if (admin){
+    var nm = el("input", {type: "text", placeholder: "Name, e.g. TeleCRM – South brands", maxlength: "40", "aria-label": "Name of the TeleCRM workspace to add"});
+    var en = el("input", {type: "text", placeholder: "Enterprise ID", "aria-label": "Enterprise ID of the TeleCRM workspace to add"});
+    var tk = el("input", {type: "password", autocomplete: "off", placeholder: "Sync API token", "aria-label": "Sync API token of the TeleCRM workspace to add"});
+    var add = el("button", {cls: "btn", type: "button", onclick: function(){
+      var label = nm.value.trim(), tok = tk.value.trim();
+      if (!label || !tok){ toast("Give it a name and paste its token"); return; }
+      var names = [crmMainLabel(S).toLowerCase()].concat(crmExtras(S).map(function(e){ return e.label.toLowerCase(); }));
+      if (names.indexOf(label.toLowerCase()) >= 0){ toast("Another TeleCRM workspace already has that name"); return; }
+      var used = {}; (S.crmExtra || []).forEach(function(e){ used[e.id] = 1; }); var n = 2; while (used[String(n)]) n++;
+      var x = {id: String(n), label: label.slice(0, 40), enterpriseId: en.value.trim(), file: "CRM API · " + label.slice(0, 40)};
+      add.disabled = true;
+      saveKey(x, tok).then(function(){
+        S.crmExtra = (S.crmExtra || []).concat([x]); S.crmAutoSync = true; provSave(); C.status = null;
+        toast("“" + x.label + "” added · syncing…"); syncNow();
+      }).catch(function(e){ add.disabled = false; toast("Not added: " + (e.message || e)); });
+    }}, "Add TeleCRM workspace");
+    g.appendChild(el("div", {cls: "crm-extra crm-extra-add"}, el("div", {cls: "crm-extra-h"}, el("b", {text: "Add another TeleCRM workspace"})), el("div", {cls: "crm-extra-f"}, nm, en, tk, add)));
+  } else if (!list.length) g.appendChild(el("div", {cls: "small", text: "Only workspace admins can add TeleCRM workspaces."}));
+  return g;
 }
 
 function crmPanel(){
@@ -4727,6 +4806,7 @@ function crmPanel(){
   cg.appendChild(cgGrid);
   cg.appendChild(el("span", {cls: "small", text: "TeleCRM: In TeleCRM › Integrations › Website/API, copy your token under 'Sync APIs' (do NOT use Async APIs). Your Enterprise ID is found in Settings › Website & API."}));
   box.appendChild(cg);
+  if (crmIsTele(S)) box.appendChild(crmExtraGroup(S, C, admin, function(){ runCrmSync(); }));
 
   /* Auto-sync and Schedule settings group */
   var sg = el("div", {cls: "group auto-box"}, el("h3", {text: "Auto-sync schedule & settings"}));
@@ -4771,7 +4851,7 @@ function crmPanel(){
   var runCrmSync = function(){
     C.syncing = true; C.syncMsg = null; render();
     provApi("crm", "sync").then(function(d){
-      C.syncMsg = d.skipped ? {kind: "warn", text: d.skipped} : {kind: d.error ? "err" : "ok", text: d.error || ("Synced " + (d.saved || d.received || 0) + " leads from " + (S.crmProvider || "CRM") + " (" + (d.new_leads || 0) + " new, " + (d.updated || 0) + " updated).")};
+      C.syncMsg = d.skipped ? {kind: "warn", text: d.skipped} : {kind: d.error ? "err" : d.warning || d.id_clashes ? "warn" : "ok", text: d.error || crmSyncText(d, S)};
     }).catch(function(e){
       C.syncMsg = {kind: "err", text: "Sync failed: " + e.message};
     }).then(function(){
@@ -7316,7 +7396,7 @@ function dbLoad(range, onProgress){
   var tell = function(){ if (onProgress) onProgress(p); };
   var mq = function(){ var q = sb.client.from("meta_ad_rows").select("campaign,adset,ad,day,day_end,spend,results,result_indicator,currency,impressions,clicks,reach,brand" + (sb.noAdId ? "" : ",ad_id")).order("id");
     return range ? q.lte("day", isoDay(range.to)).gte("day_end", isoDay(range.from)) : q; };
-  var cq = function(){ var q = sb.client.from("crm_leads").select("lead_id,created_on,lead_source,campaign,adset,ad,status,crm_brand,first_call,owner,manager,prev_lead,prev_created,dup_match,lead_name,phone,email").order("lead_id");
+  var cq = function(){ var q = sb.client.from("crm_leads").select("lead_id,created_on,lead_source,campaign,adset,ad,status,crm_brand,first_call,owner,manager,prev_lead,prev_created,dup_match,lead_name,phone,email,source_file").order("lead_id");
     return range ? q.gte("created_on", isoDay(range.from) + " 00:00:00").lt("created_on", isoDay(range.to + 1) + " 00:00:00") : q; };
   var mAll = function(){ return sbAll(mq, function(n){ p.meta = n; tell(); }).catch(function(e){ if (!sb.noAdId && /ad_id/i.test((e && e.message) || "")){ sb.noAdId = true; return sbAll(mq, function(n){ p.meta = n; tell(); }); } throw e; }); };
   return Promise.all([mAll(), sbAll(cq, function(n){ p.crm = n; tell(); }),
@@ -7326,9 +7406,12 @@ function dbLoad(range, onProgress){
     var cur = res[0].length ? res[0][0].currency : "INR";
     var meta = [["Campaign name", "Ad set name", "Ad name", "Amount spent (" + cur + ")", "Results", "Reporting starts", "Reporting ends", "Result indicator", "Impressions", "Link clicks", "Reach", "Brand", "Ad ID"]]
       .concat(res[0].map(function(m){ return [m.campaign, m.adset, m.ad, Number(m.spend), Number(m.results), m.day, m.day_end, m.result_indicator, Number(m.impressions || 0), Number(m.clicks || 0), m.reach === null || m.reach === undefined ? "" : Number(m.reach), m.brand || "", m.ad_id || ""]; }));
-    var crm = [[cc.id, cc.created, cc.source, cc.campaign, cc.adset, cc.ad, cc.status, cc.brand, cc.firstCall, cc.owner, cc.manager, "Previous lead", "Previous lead created", "Duplicate match", "Name", cc.phone, cc.email]]
-      .concat(res[1].map(function(l){ return [l.lead_id.indexOf("noid:") === 0 ? "" : l.lead_id, l.created_on ? l.created_on.replace("T", " ") : "", l.lead_source, l.campaign, l.adset, l.ad, l.status, l.crm_brand, l.first_call ? l.first_call.replace("T", " ") : "", l.owner, l.manager || "",
-        l.prev_lead || "", l.prev_created ? l.prev_created.replace("T", " ") : "", l.dup_match || "", l.lead_name || "", l.phone || "", l.email || ""]; }));
+    /* several TeleCRM workspaces: one more column saying which one each lead came from (CRM leads data page, exports) */
+    var SS = res[3] && res[3].settings ? res[3].settings : S, multi = crmExtras(SS).length > 0;
+    var crm = [[cc.id, cc.created, cc.source, cc.campaign, cc.adset, cc.ad, cc.status, cc.brand, cc.firstCall, cc.owner, cc.manager, "Previous lead", "Previous lead created", "Duplicate match", "Name", cc.phone, cc.email].concat(multi ? ["TeleCRM workspace"] : [])]
+      .concat(res[1].map(function(l){ var row = [l.lead_id.indexOf("noid:") === 0 ? "" : l.lead_id, l.created_on ? l.created_on.replace("T", " ") : "", l.lead_source, l.campaign, l.adset, l.ad, l.status, l.crm_brand, l.first_call ? l.first_call.replace("T", " ") : "", l.owner, l.manager || "",
+        l.prev_lead || "", l.prev_created ? l.prev_created.replace("T", " ") : "", l.dup_match || "", l.lead_name || "", l.phone || "", l.email || ""];
+        if (multi) row.push(crmSourceName(l.source_file, SS)); return row; }));
     sb.days = (res[2] || []).map(function(r){ return dayOf(Date.parse(r.d + "T00:00:00Z")); }).sort(function(a, b){ return a - b; });
     if (res[3] && res[3].settings){ state.settings = mergeSettings(res[3].settings); sb.settingsAt = res[3].updated_at; }
     return {meta: meta, crm: crm, metaRows: res[0].length, crmRows: res[1].length};

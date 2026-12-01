@@ -223,7 +223,7 @@ async function ingestLeads(list, S, options = {}) {
     const extra = {}; Object.keys(f).forEach((n) => { if (!used[n] && !blank(f[n][1])) extra[f[n][0]] = typeof f[n][1] === "string" ? f[n][1].trim() : f[n][1]; });
     L.extra = extra; leads[id] = Object.assign(leads[id] || {}, L);
   });
-  const ids = Object.keys(leads);
+  let ids = Object.keys(leads);
   if (!ids.length) return { received: list.length, saved: 0, new_leads: 0, updated: 0, without_lead_id: noId, error: "None of the leads has a lead id" };
 
   // what is stored already (keep values the push doesn't send)
@@ -232,6 +232,14 @@ async function ingestLeads(list, S, options = {}) {
     const rows = await sbFetch("crm_leads?select=lead_id,created_on,first_call,lead_source,campaign,adset,ad,status,crm_brand,owner,manager,phone,email,lead_name,fb_lead_id,extra,upload_id,source_file&lead_id=in.(" + encodeURIComponent(ids.slice(i, i + 100).map(q).join(",")) + ")");
     (rows || []).forEach((r) => { have[r.lead_id] = r; });
   }
+
+  // several accounts of one CRM (e.g. two TeleCRM workspaces) share the lead table: a lead id that already
+  // belongs to another account's direct sync is never overwritten; it is skipped and reported
+  const otherApi = new Set((options.apiSources || []).filter((f) => f && f !== sourceFile));
+  const clashes = otherApi.size ? ids.filter((id) => have[id] && otherApi.has(have[id].source_file)) : [];
+  if (clashes.length) { const skip = new Set(clashes); ids = ids.filter((id) => !skip.has(id)); }
+  const clashInfo = clashes.length ? { id_clashes: clashes.length, id_clash_examples: clashes.slice(0, 5) } : {};
+  if (!ids.length) return Object.assign({ received: list.length, saved: 0, new_leads: 0, updated: 0, without_lead_id: noId }, clashInfo);
 
   // brand: Meta "Brand" per campaign first, then keyword rules
   const camps = Array.from(new Set(ids.map((id) => leads[id].campaign || (have[id] && have[id].campaign) || "").filter(Boolean)));
@@ -303,17 +311,62 @@ async function ingestLeads(list, S, options = {}) {
   const prev = up && up[0] ? up[0] : {};
   await sbFetch("uploads?id=eq." + uid, { method: "PATCH", body: JSON.stringify({ uploaded_at: new Date().toISOString(), crm_rows: total,
     date_from: prev.date_from && prev.date_from < minDay ? prev.date_from : minDay, date_to: prev.date_to && prev.date_to > maxDay ? prev.date_to : maxDay }) });
-  return { received: list.length, saved: out.length, new_leads: created, updated, without_lead_id: noId, created_on_estimated: estCreated, without_created_on: noCreated, duplicates_refreshed: dupes, date_from: minDay, date_to: maxDay };
+  return Object.assign({ received: list.length, saved: out.length, new_leads: created, updated, without_lead_id: noId, created_on_estimated: estCreated, without_created_on: noCreated, duplicates_refreshed: dupes, date_from: minDay, date_to: maxDay }, clashInfo);
 }
 
-/* Run full direct CRM sync */
+/* CRM accounts this workspace syncs directly: the main one (Settings › Data connections, vault key crm_api_key) and,
+   for TeleCRM, extra TeleCRM workspaces in S.crmExtra = [{id, label, enterpriseId, file}] with vault key crm_api_key_<id>.
+   Each account's leads keep their own source label (uploads.crm_file / crm_leads.source_file). */
+const PRIMARY_FILE = "CRM API · auto-sync";
+const EXTRA_ID = /^[a-z0-9]{1,16}$/;
+function isTeleCrm(S) { const p = String(S.crmProvider || S.crm_name || "TeleCRM").toLowerCase(); return p.indexOf("telecrm") >= 0 || p === "crm"; }
+function crmAccounts(S) {
+  S = S || {};
+  const main = { id: "", label: clean(S.crmPrimaryLabel) || String(S.crmProvider || "TeleCRM"), file: PRIMARY_FILE, secret: "crm_api_key", S };
+  if (!isTeleCrm(S) || !Array.isArray(S.crmExtra)) return [main];
+  const seen = new Set([PRIMARY_FILE]), ids = new Set();
+  const extra = S.crmExtra.filter((x) => x && EXTRA_ID.test(String(x.id || "")) && !ids.has(x.id) && ids.add(x.id)).map((x) => {
+    const label = clean(x.label).slice(0, 40) || "TeleCRM " + x.id;
+    let file = clean(x.file);
+    if (file.indexOf("CRM API · ") !== 0 || seen.has(file)) file = "CRM API · TeleCRM " + x.id;
+    seen.add(file);
+    return { id: x.id, label, file, secret: "crm_api_key_" + x.id, S: Object.assign({}, S, { crmEnterpriseId: clean(x.enterpriseId), crmEndpointUrl: "" }) };
+  });
+  return [main].concat(extra);
+}
+/* which accounts have a key (status page; never returns the key itself) */
+async function crmAccountStatus(S) {
+  const out = [];
+  for (const a of crmAccounts(S)) { const k = await D.orgSecret(a.secret); out.push({ id: a.id, label: a.label, file: a.file, enterpriseId: a.S.crmEnterpriseId || "", configured: !!k, last4: k ? String(k).slice(-4) : "" }); }
+  return out;
+}
+
+/* Run full direct CRM sync: every account with a key, one after the other; one failing account doesn't stop the others */
 async function syncCrm(S, options = {}) {
-  const apiKey = await D.orgSecret("crm_api_key");
-  if (!apiKey) return { skipped: "No CRM API key set for this workspace (Settings › Workspace › Tokens)." };
-  const leads = await fetchCrmLeads(S, apiKey, options);
-  if (!leads || !leads.length) return { done: true, received: 0, saved: 0, message: "No leads returned from CRM." };
-  const res = await ingestLeads(leads, S, Object.assign({ sourceFile: "CRM API · auto-sync" }, options));
-  return Object.assign({ done: true }, res);
+  const accs = crmAccounts(S), files = accs.map((a) => a.file);
+  const sum = { received: 0, saved: 0, new_leads: 0, updated: 0, without_lead_id: 0, id_clashes: 0 };
+  const accounts = []; let withKey = 0, ok = 0;
+  for (const a of accs) {
+    const key = await D.orgSecret(a.secret);
+    if (!key) { if (a.id) accounts.push({ label: a.label, skipped: "No API key saved for this TeleCRM workspace." }); continue; }
+    withKey++;
+    try {
+      const leads = await fetchCrmLeads(a.S, key, options);
+      const r = leads && leads.length ? await ingestLeads(leads, a.S, Object.assign({}, options, { sourceFile: a.file, apiSources: files }))
+        : { received: 0, saved: 0, new_leads: 0, updated: 0, message: "No leads returned from CRM." };
+      Object.keys(sum).forEach((k) => { sum[k] += Number(r[k]) || 0; });
+      accounts.push(Object.assign({ label: a.label }, r)); ok++;
+    } catch (e) {
+      accounts.push({ label: a.label, error: String((e && e.message) || e) });
+    }
+  }
+  if (!withKey) return { skipped: "No CRM API key set for this workspace (Settings › Workspace › Tokens)." };
+  const failed = accounts.filter((x) => x.error);
+  const res = Object.assign({ done: ok > 0 }, sum, { accounts });
+  if (!ok) res.error = failed.map((x) => (accs.length > 1 ? x.label + ": " : "") + x.error).join(" · ");
+  else if (failed.length) res.warning = "Not synced: " + failed.map((x) => x.label + " (" + x.error + ")").join(" · ");
+  if (accs.length === 1 && ok && !sum.received) res.message = "No leads returned from CRM.";
+  return res;
 }
 
 /* Schedule and timing check for auto-sync */
@@ -352,6 +405,9 @@ module.exports = {
   fetchCrmLeads,
   ingestLeads,
   syncCrm,
+  crmAccounts,
+  crmAccountStatus,
+  PRIMARY_FILE,
   isDueToSync,
   classify,
   flat,
