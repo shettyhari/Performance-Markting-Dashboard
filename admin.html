@@ -302,14 +302,16 @@ td .small{color:var(--muted);font-size:12px}
 
   /* ---------- actions ---------- */
   function act(kind, id, name, confirmText, label) {
-    var go = function (typed) {
-      return api("action", { kind: kind, id: id, name: typed, label: label }).then(function () { toast("Done."); return load(true); });
+    var go = function (typed, bg) {
+      var body = { kind: kind, id: id, name: typed, label: label };
+      if (kind === "org-plan") { body.plan = $("#m-plan", bg).value; body.ends = $("#m-ends", bg).value || null; body.all = $("#m-all", bg).checked; }
+      return api("action", body).then(function () { toast("Done."); return load(true); });
     };
     modal(confirmText, kind === "org-delete" ? name : null, go);
   }
   function modal(c, mustType, go) {
     var bg = document.createElement("div"); bg.className = "modal-bg";
-    bg.innerHTML = '<div class="modal" role="dialog" aria-modal="true" aria-labelledby="m-t"><h3 id="m-t">' + esc(c.title) + "</h3><p>" + esc(c.text) + "</p>" +
+    bg.innerHTML = '<div class="modal" role="dialog" aria-modal="true" aria-labelledby="m-t"><h3 id="m-t">' + esc(c.title) + "</h3><p>" + esc(c.text) + "</p>" + (c.extra || "") +
       (mustType ? '<label for="m-in" style="display:block;font-size:12.5px;color:var(--muted);margin-bottom:6px">Type <b style="color:var(--ink)">' + esc(mustType) + "</b> to confirm</label><input id=\"m-in\" autocomplete=\"off\">" : "") +
       '<div class="err" id="m-err" hidden></div><div class="row"><button class="btn" type="button" data-x>Cancel</button><button class="btn ' + (c.danger ? "danger" : "primary") + '" type="button" data-ok' + (mustType ? " disabled" : "") + ">" + esc(c.ok) + "</button></div></div>";
     document.body.appendChild(bg);
@@ -320,10 +322,25 @@ td .small{color:var(--muted);font-size:12px}
     bg.addEventListener("click", function (e) { if (e.target === bg || e.target.hasAttribute("data-x")) close(); });
     ok.addEventListener("click", function () {
       ok.disabled = true; ok.textContent = "Working…";
-      go(inp ? inp.value.trim() : undefined).then(close, function (e) { var er = $("#m-err", bg); er.hidden = false; er.textContent = e.message; ok.disabled = false; ok.textContent = c.ok; });
+      go(inp ? inp.value.trim() : undefined, bg).then(close, function (e) { var er = $("#m-err", bg); er.hidden = false; er.textContent = e.message; ok.disabled = false; ok.textContent = c.ok; });
     });
   }
+  var PLAN_NAMES = [["trial", "Free trial"], ["starter", "Starter"], ["growth", "Growth"], ["business", "Business"], ["agency", "Agency"], ["custom", "Custom (no limits)"]];
+  function planOfOrg(o) { return ((S.data && S.data.plans) || {})[o.id] || {}; }
+  function planPill(o) {
+    var p = planOfOrg(o), name = (PLAN_NAMES.filter(function (x) { return x[0] === p.plan; })[0] || [0, p.plan || "?"])[1], ended = p.ends && new Date(p.ends) < new Date();
+    return '<div style="margin-top:4px">' + pill(ended ? "warn" : "info", name.replace(/ \(no limits\)/, "") + (p.ends ? (ended ? " · ended " : " · until ") + new Date(p.ends).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "")) + "</div>";
+  }
   var CONFIRM = {
+    "org-plan": function (o) {
+      var p = planOfOrg(o), d = p.ends ? String(p.ends).slice(0, 10) : "";
+      return { title: "Plan for " + o.name, ok: "Save plan",
+        text: "Limits apply right away; nothing is deleted. A past end date makes the workspace read-only until you change it. Leave the date empty for no end date.",
+        extra: '<label style="display:block;font-size:12.5px;color:var(--muted);margin:10px 0 4px" for="m-plan">Plan</label><select id="m-plan" style="width:100%">' +
+          PLAN_NAMES.map(function (x) { return '<option value="' + x[0] + '"' + (x[0] === p.plan ? " selected" : "") + ">" + esc(x[1]) + "</option>"; }).join("") + "</select>" +
+          '<label style="display:block;font-size:12.5px;color:var(--muted);margin:10px 0 4px" for="m-ends">Ends on (optional)</label><input id="m-ends" type="date" value="' + esc(d) + '" style="width:100%">' +
+          '<label style="display:flex;gap:8px;align-items:center;font-size:13px;margin:12px 0 4px"><input id="m-all" type="checkbox"> Same plan for every workspace its owners own (agencies)</label>' };
+    },
     "org-suspend": function (o) { return { title: "Suspend " + o.name + "?", text: "Its members can't open it and its schedules stop until you reactivate it. Nothing is deleted.", ok: "Suspend", danger: true }; },
     "org-reactivate": function (o) { return { title: "Reactivate " + o.name + "?", text: "Members can open it again and its schedules resume.", ok: "Reactivate" }; },
     "org-delete": function (o) { return { title: "Delete " + o.name + " for good?", text: "This deletes the workspace and everything in it: " + n(o.leads) + " leads, " + n(o.meta_rows + o.google_rows) + " ad rows, settings, members, and its encrypted tokens. It can't be undone (backups keep it for up to 30 days).", ok: "Delete workspace", danger: true }; },
@@ -478,8 +495,8 @@ td .small{color:var(--muted);font-size:12px}
         '<td class="r num">' + n(o.leads) + '</td><td class="r num">' + n(o.meta_rows + o.google_rows) + "</td>" +
         '<td class="r num"><b style="color:var(--ink);font-weight:600">' + bytes(o.storage_bytes) + "</b></td>" +
         "<td>" + esc(ago(o.last_upload)) + '<div class="small">signed in ' + esc(ago(o.last_sign_in)) + "</div></td>" +
-        "<td>" + (o.active ? pill("good", "Active", ICON.ok) : pill("crit", "Suspended", ICON.crit)) + (o.ai_enabled ? '<div style="margin-top:4px">' + pill("info", "AI on") + "</div>" : "") + "</td>" +
-        '<td><div class="acts">' + (o.active ? '<button class="btn" data-act="org-suspend" data-id="' + o.id + '">Suspend</button>' : '<button class="btn" data-act="org-reactivate" data-id="' + o.id + '">Reactivate</button>') +
+        "<td>" + (o.active ? pill("good", "Active", ICON.ok) : pill("crit", "Suspended", ICON.crit)) + planPill(o) + (o.ai_enabled ? '<div style="margin-top:4px">' + pill("info", "AI on") + "</div>" : "") + "</td>" +
+        '<td><div class="acts"><button class="btn" data-act="org-plan" data-id="' + o.id + '">Plan</button>' + (o.active ? '<button class="btn" data-act="org-suspend" data-id="' + o.id + '">Suspend</button>' : '<button class="btn" data-act="org-reactivate" data-id="' + o.id + '">Reactivate</button>') +
         '<button class="btn danger" data-act="org-delete" data-id="' + o.id + '">Delete</button></div></td></tr>';
     }).join("");
     return '<div class="section-t" style="margin-top:0"><h2>Workspaces</h2><span class="sub" style="color:var(--muted)">' + n(list.length) + " shown · counts and sizes only, never lead details</span></div>" +

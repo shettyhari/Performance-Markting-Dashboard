@@ -57,15 +57,17 @@ const ops = {
 
   async overview() {
     const since = new Date(Date.now() - 24 * HOUR).toISOString();
-    const [orgs, users, db, latest, series, events, enquiries] = await Promise.all([
+    const [orgs, users, db, latest, series, events, enquiries, plans] = await Promise.all([
       rpc("platform_orgs"), rpc("platform_users"), rpc("platform_db"),
       D.raw("platform_health?select=taken_at,data&order=taken_at.desc&limit=1"),
       D.raw("platform_health?select=taken_at,disk:data->disk,memory:data->memory,load:data->load&taken_at=gte." + since + "&order=taken_at.asc&limit=400"),
       D.raw("platform_events?select=id,at,source,level,area,message,org_id,detail&order=at.desc&limit=300"),
       D.raw("platform_enquiries?select=id,at,name,email,company,role,goal,message,page,emailed&order=at.desc&limit=200").catch(() => []),   // website contact form
+      D.raw("organizations?select=id,plan,plan_ends_at").catch(() => []),
     ]);
     const h = (latest || [])[0] || null;
     return [200, { at: new Date().toISOString(), orgs: orgs || [], users: users || [], db: db || {}, health: h, series: series || [], events: events || [], enquiries: enquiries || [],
+      plans: (plans || []).reduce((o, p) => { o[p.id] = { plan: p.plan, ends: p.plan_ends_at }; return o; }, {}),
       issues: issuesOf(h, events, orgs), vercel: !!process.env.VERCEL_TOKEN }];
   },
 
@@ -88,6 +90,12 @@ const ops = {
     let ok = false, what = "";
     if (kind === "org-suspend" || kind === "org-reactivate") {
       ok = await rpc("platform_set_org_active", { p_org: id, p_active: kind === "org-reactivate" }); what = kind === "org-suspend" ? "suspended workspace" : "reactivated workspace";
+    } else if (kind === "org-plan") {
+      const plan = String(b.plan || ""), ends = b.ends ? new Date(String(b.ends)) : null;
+      if (!D.PLANS[plan]) return [400, { error: "Unknown plan." }];
+      if (ends && isNaN(ends.getTime())) return [400, { error: "Invalid end date." }];
+      const n = await rpc("platform_set_org_plan", { p_org: id, p_plan: plan, p_ends: ends ? ends.toISOString() : null, p_all: !!b.all });
+      ok = n > 0; what = "set the " + D.PLANS[plan].label + " plan" + (ends ? " (until " + ends.toISOString().slice(0, 10) + ")" : " (no end date)") + " on " + (n > 1 ? n + " workspaces incl." : "workspace");
     } else if (kind === "org-delete") {
       ok = await rpc("platform_delete_org", { p_org: id, p_name: String(b.name || "") }); what = "deleted workspace";
     } else if (kind === "user-signout" || kind === "user-disable" || kind === "user-enable") {

@@ -1255,6 +1255,10 @@ tr.total-bottom td{position:static!important;background:var(--accent-soft)!impor
 .side-sec{color:var(--chrome-muted)}
 body.side-mini .side-sec{border-top-color:var(--chrome-line)}
 .sidebar :focus-visible{outline-color:#fff}
+/* plan banner and Plan & usage */
+#plan-banner{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;margin:0 0 14px}
+#plan-banner[hidden]{display:none}
+.plain-list{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:8px}
 /* Settings › CRM: extra TeleCRM workspaces */
 .crm-extra{border:1px solid var(--line);border-radius:var(--r-sm);padding:10px 12px;margin-top:10px;background:var(--panel);display:grid;gap:8px}
 .crm-extra-add{border-style:dashed;background:transparent}
@@ -4061,7 +4065,7 @@ function gadsPanel(){
     var tb = el("tbody");
     saved.forEach(function(a){
       var cb = el("input", {type: "checkbox", checked: a.on !== false ? true : null, disabled: canRun ? null : true, "aria-label": "Sync " + a.name});
-      cb.addEventListener("change", function(){ a.on = cb.checked; provSave(); render(); });
+      cb.addEventListener("change", function(){ if (cb.checked && a.on !== true && !planCheck("ad_accounts", planAdAccounts() + 1)){ cb.checked = false; return; } a.on = cb.checked; provSave(); render(); });
       var bs = el("select", {disabled: canRun ? null : true, "aria-label": "Brand for " + a.name}, [el("option", {value: "", text: "From campaign names"})].concat(S.brands.map(function(b){ return el("option", {value: b, selected: a.brand === b ? true : null, text: b}); })));
       bs.addEventListener("change", function(){ a.brand = bs.value; provSave(); });
       tb.appendChild(el("tr", null, el("td", null, cb), el("td", {cls: "name"}, a.name, el("div", {cls: "small", text: String(a.id).replace(/(\d{3})(\d{3})(\d{4})/, "$1-$2-$3") + (a.active === false ? " · not active" : "")})),
@@ -4508,7 +4512,7 @@ function provPanel(pk, compact){
     var opts = [];
     var filt = function(){ var q = find.value.trim().toLowerCase(); W.accQ = find.value; opts.forEach(function(o){ o.el.hidden = !!q && o.txt.indexOf(q) < 0; }); };
     find.addEventListener("input", filt);
-    var setAll = function(v){ saved.forEach(function(a){ a.on = v; }); provSave(); W.accOpen = qk; render(); renderProvUpload(); };
+    var setAll = function(v){ if (v){ var lim = planLimit("ad_accounts"); if (lim !== null && saved.length + planAdAccounts() - saved.filter(function(a){ return a.on !== false; }).length > lim){ planCheck("ad_accounts", lim + 1); return; } } saved.forEach(function(a){ a.on = v; }); provSave(); W.accOpen = qk; render(); renderProvUpload(); };
     menu.appendChild(find);
     if (canRun) menu.appendChild(el("div", {cls: "st-menu-acts"},
       el("button", {cls: "linkbtn", type: "button", onclick: function(){ setAll(true); }}, "Select all"),
@@ -4516,7 +4520,7 @@ function provPanel(pk, compact){
       el("button", {cls: "linkbtn", type: "button", onclick: function(){ W.accOpen = null; render(); renderProvUpload(); }}, "Done")));
     saved.forEach(function(a){
       var cb = el("input", {type: "checkbox", checked: a.on !== false ? true : null, disabled: canRun ? null : true});
-      cb.addEventListener("change", function(){ a.on = cb.checked; provSave(); W.accOpen = qk; render(); renderProvUpload(); });
+      cb.addEventListener("change", function(){ if (cb.checked && a.on === false && !planCheck("ad_accounts", planAdAccounts() + 1)){ cb.checked = false; return; } a.on = cb.checked; provSave(); W.accOpen = qk; render(); renderProvUpload(); });
       var f = showFunds ? fundsOf(a) : null, tag = f ? (isNum(f.funds) ? FMT.inr(f.funds) : isNum(f.capLeft) ? FMT.inr(f.capLeft) + " limit" : "") : "";
       var row = el("label", {cls: "st-opt acc-opt"}, cb, el("span", {cls: "acc-nm"}, el("span", {text: a.name}), el("span", {cls: "small", text: a.id})), el("span", {cls: "small", text: tag}));
       opts.push({el: row, txt: (a.name + " " + a.id).toLowerCase()}); menu.appendChild(row); });
@@ -4932,7 +4936,8 @@ var SET_TABS = [["connections", "Data connections", "Where the dashboard gets Me
   ["hours", "Working hours & holidays", "Days that don't count towards working-hours TAT."],
   ["targets", "Report targets", "Monthly lead targets, target CPL and budgets per brand (set for each month), and leaders, used by the Reports page."],
   ["alerts", "Alerts", "Telegram alerts for ad account changes, CPL moves and a 30-minute update, sent to one person."],
-  ["advanced", "Advanced", "Rarely needed: report date overrides, lead-source filter and export column names."]];
+  ["advanced", "Advanced", "Rarely needed: report date overrides, lead-source filter and export column names."],
+  ["plan", "Plan & usage", "Your plan, what it includes, and how much of it this workspace is using."]];
 function setDraft(){ var S = state.settings;
   if (state.setDraft && state.setDraft.base !== S && !state.setDraft.dirty) state.setDraft = null;   /* settings reloaded (e.g. from the workspace database) */
   if (!state.setDraft) state.setDraft = {base: S, brands: S.brands.slice(), keywords: S.keywords.map(function(k){ return [k[0], k[1]]; }), brandObjectives: Object.assign({}, S.brandObjectives || {}), inputs: {}, dirty: false, rep: JSON.parse(JSON.stringify(repS(S)))};
@@ -4960,7 +4965,7 @@ function viewSettings(){
 
   var head = el("div", {cls: "set-head"},
     el("p", {cls: "small", text: (sb.cfg && sb.status === "ready" && sbCanWrite() ? "Changes are shared with your whole team when you save." : "Changes are saved in this browser.") + (editable ? "" : " Load data to see their effect on the report.")}));
-  var nav = el("div", {cls: "set-nav", role: "tablist", "aria-label": "Settings sections"}, SET_TABS.filter(function(t){ return (t[0] !== "connections" || sb.cfg) && (t[0] !== "alerts" || alertsAllowed()) && (t[0] !== "ai" || sbIsOwner()); }).map(function(t){
+  var nav = el("div", {cls: "set-nav", role: "tablist", "aria-label": "Settings sections"}, SET_TABS.filter(function(t){ return (t[0] !== "connections" || sb.cfg) && (t[0] !== "alerts" || alertsAllowed()) && (t[0] !== "ai" || sbIsOwner()) && (t[0] !== "plan" || !!planNow()); }).map(function(t){
     return el("button", {type: "button", role: "tab", "aria-selected": t[0] === tab ? "true" : "false", onclick: function(){ go(t[0]); }}, t[1]); }));
   var info = SET_TABS.filter(function(t){ return t[0] === tab; })[0];
   var body = el("div", {cls: "set-body"}, el("p", {cls: "set-lead", text: info[2]}));
@@ -4968,6 +4973,7 @@ function viewSettings(){
 
   if (tab === "alerts" && alertsAllowed()){ body.appendChild(alertsPanel()); }
   if (EXTRA_SET[tab]){ try { body.appendChild(EXTRA_SET[tab]({card: card, tog: tog, textField: textField, numField: numField, area: area, val: val, track: track})); } catch (e) { body.appendChild(el("div", {cls: "banner warn", text: "This section could not be drawn: " + e.message})); } }
+  if (tab === "plan") body.appendChild(planPanel());
   if (tab === "connections"){
     body.appendChild(connStatusCard()); body.appendChild(provPanel("meta", false)); body.appendChild(gadsPanel()); body.appendChild(crmPushPanel());
   }
@@ -4999,6 +5005,7 @@ function viewSettings(){
     ]);
     var addB = function(){
       var x = nb.value.trim(); if (!x) return;
+      if (!planCheck("brands", D.brands.length + 1)) return;
       D.brands.push(x);
       D.brandObjectives = D.brandObjectives || {};
       D.brandObjectives[x] = nbObj.value;
@@ -6195,7 +6202,7 @@ function friendlyAuthError(e){
 function render(){
   if (sb.setup && !sb.offlineOk){ renderSetup(); return; }
   if (gated()){ renderLogin(); return; }
-  setChrome(true); applyAccess();
+  setChrome(true); applyAccess(); planBanner();
   if (!state.R){ renderEmpty(); if (state.tab === "help"){ var hv = document.getElementById("view"); hv.textContent = ""; hv.appendChild(viewHelp()); var h1 = document.querySelector("header.top h1"); if (h1) h1.textContent = "Help & terms"; } return; }
   CUR = state.R.currency || "₹";
   if (isGoogle() && (state.tab === "adsets" || state.tab === "ads")) state.tab = "campaigns";   /* Google data is campaign-level */
@@ -7044,6 +7051,63 @@ function sbSwitchOrg(id){ var o = sb.orgs.filter(function(x){ return x.id === id
 function sbLoadOrgs(){ return sb.client.rpc("accept_invites").then(function(){ return sb.client.rpc("my_orgs"); }).then(function(r){ if (r.error) throw r.error; sb.orgs = r.data || []; return sb.orgs; }); }
 function loadScript(src){ return new Promise(function(res, rej){ var s = document.createElement("script"); s.src = src; s.async = true; s.onload = res; s.onerror = function(){ rej(new Error("Could not load " + src)); }; document.head.appendChild(s); }); }
 function sbCanWrite(){ return sb.status === "ready" && (sb.role === "admin" || sb.role === "editor"); }
+/* ---------- plans (db/10-schema.sql private.plan_limits; the database and the server enforce them, these only explain) ----------
+   sb.org.plan / plan_ends_at / plan_expired / plan_limits come from my_orgs. Upload-only mode (no workspace) has no plan. */
+var PLAN_ORDER = ["trial", "starter", "growth", "business", "agency", "custom"];
+function planNow(){ var o = sb.org; if (!o || !o.plan) return null;
+  var L = o.plan_limits || {}, ends = o.plan_ends_at ? Date.parse(o.plan_ends_at) : null;
+  return {plan: o.plan, label: L.label || o.plan, limits: L, ends: ends, expired: !!o.plan_expired, daysLeft: ends ? Math.ceil((ends - Date.now()) / 864e5) : null}; }
+function planAllows(k){ var p = planNow(); return !p || p.limits[k] !== false; }
+function planLimit(k){ var p = planNow(); return p && p.limits[k] !== null && p.limits[k] !== undefined ? +p.limits[k] : null; }
+function planAdAccounts(S){ S = S || state.settings;
+  return (S.metaAccounts || []).filter(function(a){ return a && a.on !== false; }).length + (S.googleAccounts || []).filter(function(a){ return a && a.on === true; }).length; }
+/* the message when a plan limit stops something; true = allowed */
+function planCheck(kind, next){ var lim = planLimit(kind), p = planNow(); if (lim === null || next <= lim) return true;
+  toast("Your " + p.label + " plan includes " + lim + (kind === "brands" ? " brand" + (lim === 1 ? "" : "s") : " connected ad account" + (lim === 1 ? "" : "s")) + ". See Settings › Plan & usage to upgrade.");
+  return false; }
+function planUpgradeLink(){ return el("a", {cls: "btn", href: "/pricing", target: "_blank", rel: "noopener"}, "See plans"); }
+/* a page the plan doesn't include */
+function planLock(title, need){ var p = planNow();
+  return el("section", {cls: "panel"}, el("div", {cls: "empty-state"}, el("h2", {text: title + " isn't in your " + (p ? p.label : "") + " plan"}),
+    el("p", {text: "It's included from the " + need + " plan. Your data and other pages are unaffected."}),
+    el("div", {cls: "row-add"}, planUpgradeLink(), el("a", {cls: "btn ghost", href: "/contact?topic=" + encodeURIComponent("Plan: " + need)}, "Talk to us")))); }
+/* trial countdown / ended plan, above every page */
+function planBanner(){
+  var v = document.getElementById("view"); if (!v) return;
+  var b = document.getElementById("plan-banner"); if (!b){ b = el("div", {id: "plan-banner", cls: "banner", role: "status"}); v.parentNode.insertBefore(b, v); }
+  var p = planNow(); b.textContent = ""; b.className = "banner";
+  if (!p || (!p.expired && !(p.ends && p.daysLeft <= 7))){ b.hidden = true; return; }
+  b.hidden = false;
+  if (p.expired){ b.classList.add("warn");
+    b.appendChild(el("span", null, el("b", {text: (p.plan === "trial" ? "Your free trial has ended" : "Your " + p.label + " plan has ended") + ". "}),
+      "The workspace is read-only: you can see your data, but syncs, alerts and changes are paused. Nothing has been deleted.")); }
+  else b.appendChild(el("span", null, el("b", {text: (p.plan === "trial" ? "Free trial" : p.label + " plan") + ": " + p.daysLeft + " day" + (p.daysLeft === 1 ? "" : "s") + " left. "}),
+    "Choose a plan to keep syncing your data without a break."));
+  b.appendChild(el("span", {cls: "row-add"}, planUpgradeLink(), el("a", {cls: "linkbtn", href: "#", onclick: function(e){ e.preventDefault(); state.tab = "settings"; state.setTab = "plan"; render(); }}, "Plan & usage")));
+}
+/* Settings › Plan & usage */
+function planPanel(){
+  var p = planNow(), S = state.settings, box = el("div", {cls: "panel"});
+  if (!p){ box.appendChild(el("div", {cls: "small", text: "Plans apply to workspaces. Sign in to a workspace to see its plan."})); return box; }
+  var L = p.limits, owned = (sb.orgs || []).filter(function(o){ return o.is_owner; }).length;
+  var endTxt = p.ends ? (p.expired ? "Ended " : "Until ") + new Date(p.ends).toLocaleDateString("en-IN", {day: "numeric", month: "short", year: "numeric"}) : "No end date";
+  box.appendChild(el("div", {cls: "sec-head"}, el("h2", {text: p.label + " plan"}), el("span", {cls: "note", text: endTxt + (p.expired ? " · read-only until renewed" : p.daysLeft !== null ? " · " + p.daysLeft + " day" + (p.daysLeft === 1 ? "" : "s") + " left" : "")})));
+  var lim = function(v){ return v === null || v === undefined ? "Unlimited" : String(v); };
+  var row = function(label, used, max){ var over = max !== null && max !== undefined && used > max;
+    return el("tr", null, el("td", {text: label}), el("td", {cls: "num", text: used === null ? "—" : fInt(used)}), el("td", {cls: "num", text: lim(max)}), el("td", null, el("span", {cls: "pill " + (over ? "warn" : "good"), text: over ? "Above plan" : "OK"}))); };
+  box.appendChild(el("div", {cls: "group"}, el("h3", {text: "Usage"}),
+    el("table", {cls: "tbl"}, el("thead", null, el("tr", null, el("th", {text: "What"}), el("th", {text: "Using"}), el("th", {text: "Plan allows"}), el("th", {text: ""}))),
+      el("tbody", null, row("Workspaces you own", owned, L.workspaces), row("Brands in this workspace", (S.brands || []).length, L.brands), row("Connected ad accounts (Meta + Google)", planAdAccounts(S), L.ad_accounts))),
+    el("p", {cls: "small", text: "Above plan means it was set up before a lower plan started: it keeps working, but nothing more can be added until you upgrade or remove some."})));
+  var feat = function(label, on){ return el("li", null, el("span", {cls: "pill " + (on ? "good" : "mut"), text: on ? "Included" : "Not included"}), " " + label); };
+  box.appendChild(el("div", {cls: "group"}, el("h3", {text: "Included features"}),
+    el("ul", {cls: "plain-list"}, feat("Ask Qlarity and the AI digest", L.ai !== false), feat("Report builder (custom KPI reports)", L.builder !== false),
+      feat("Several brands in one workspace", L.brands === null || L.brands === undefined || L.brands > 1), feat("Several workspaces (multi-client)", L.workspaces === null || L.workspaces === undefined || L.workspaces > 1))));
+  box.appendChild(el("div", {cls: "group"}, el("h3", {text: "Change your plan"}),
+    el("p", {cls: "small", text: "Plans are set up with the Qlarity team. Tell us which plan you'd like and we'll switch this workspace (and, for agencies, your client workspaces)."}),
+    el("div", {cls: "row-add"}, planUpgradeLink(), el("a", {cls: "btn ghost", href: "/contact?topic=" + encodeURIComponent("Plan: " + (p.plan === "growth" ? "Business" : "Growth"))}, "Talk to us about upgrading"))));
+  return box;
+}
 /* workspace owner: an admin who also manages AI settings and owners */
 function sbIsOwner(){ return sb.status === "ready" && !!sb.org && sb.org.role === "admin" && sb.org.is_owner === true; }
 /* own login (api/auth.js). The session ({token, user}) is kept in this browser; the token is a signed JWT that the database API checks. */

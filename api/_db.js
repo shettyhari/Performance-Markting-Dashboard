@@ -14,7 +14,22 @@ const API_URL = () => String(process.env.API_URL || "").replace(/\/+$/, "");
 const JWT_SECRET = () => process.env.JWT_SECRET || "";
 const GLOBAL = new Set(["organizations", "org_api_keys", "app_config"]);   // tables without workspace scoping (looked up by id / hash only)
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const ORG_COLS = "id,public_id,name,logo,currency,tz_offset_min,crm_name,active";
+const ORG_COLS = "id,public_id,name,logo,currency,tz_offset_min,crm_name,active,plan,plan_ends_at";
+
+/* plans: the same table as private.plan_limits in db/10-schema.sql (tests/db.test.js checks they match). null = no limit. */
+const PLANS = {
+  trial:    { label: "Free trial", workspaces: 1,    brands: null, ad_accounts: null, ai: true,  builder: true },
+  starter:  { label: "Starter",    workspaces: 1,    brands: 1,    ad_accounts: 2,    ai: false, builder: false },
+  growth:   { label: "Growth",     workspaces: 1,    brands: 1,    ad_accounts: 3,    ai: true,  builder: true },
+  business: { label: "Business",   workspaces: null, brands: null, ad_accounts: null, ai: true,  builder: true },
+  agency:   { label: "Agency",     workspaces: 15,   brands: null, ad_accounts: null, ai: true,  builder: true },
+  custom:   { label: "Custom",     workspaces: null, brands: null, ad_accounts: null, ai: true,  builder: true },
+};
+/* a workspace's plan: { plan, label, limits, ends, expired } (expired = read-only: no syncs, pushes or changes) */
+function planOf(o) {
+  const plan = (o && PLANS[o.plan]) ? o.plan : "custom", ends = o && o.plan_ends_at ? o.plan_ends_at : null;
+  return { plan, label: PLANS[plan].label, limits: PLANS[plan], ends, expired: !!ends && Date.parse(ends) < Date.now() };
+}
 
 function send(res, code, body, headers) {
   res.statusCode = code;
@@ -155,7 +170,8 @@ async function auth(req) {
   if (!m) return { status: 403, error: "You're not a member of this workspace." };
   const o = await orgById(want);
   if (!o) return { status: 403, error: "This workspace isn't active." };
-  return { email, userId: user.id, role: m.role, owner: m.role === "admin" && m.is_owner === true, org: o };
+  const plan = planOf(o);   // an ended plan or trial makes the workspace read-only, as private.org_role does in the database
+  return { email, userId: user.id, role: plan.expired ? "viewer" : m.role, owner: m.role === "admin" && m.is_owner === true, org: o, plan };
 }
 /* scheduler: CRON_SECRET header (ec2/fanout.sh), or a database cron key */
 async function cronAllowed(req) {
@@ -234,5 +250,5 @@ const CC = { INR: "91", AED: "971", SAR: "966", USD: "1", CAD: "1", GBP: "44", E
 const phoneCC = () => { const c = ctx(), s = c && c.settings; return String((s && s.phoneCountryCode) || CC[currency()] || "91").replace(/\D+/g, ""); };
 const appUrl = (req) => (process.env.APP_URL || (req && req.headers && req.headers.host ? "https://" + req.headers.host : "")).replace(/\/+$/, "");
 
-module.exports = { send, same, sha256, raw, sbFetch, sbAll, sbCount, scopePath, scopeBody, withOrg, currentOrg, org, orgById, orgByPublicId, orgFromKey, bearer, auth, signedIn, jwtSign, jwtVerify,
+module.exports = { PLANS, planOf, send, same, sha256, raw, sbFetch, sbAll, sbCount, scopePath, scopeBody, withOrg, currentOrg, org, orgById, orgByPublicId, orgFromKey, bearer, auth, signedIn, jwtSign, jwtVerify,
   cronAllowed, logEvent, logged, orgSettings, settingsUpdatedAt, orgSecret, tzMin, tzMs, orgNow, orgDay, tzLabel, cur, currency, locale, crm, orgName, appUrl, phoneCC, UUID, API_URL };

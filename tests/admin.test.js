@@ -42,6 +42,7 @@ async function postgrest(url, opt) {
       return reply((await run("select " + cols + " from public.platform_health order by taken_at desc limit " + lim)).rows, 200);
     }
     if (table === "platform_events") return reply((await run("select * from public.platform_events order by at desc limit " + lim)).rows, 200);
+    if (table === "organizations") return reply((await run("select id, plan, plan_ends_at from public.organizations")).rows, 200);
     if (table === "platform_enquiries" && opt.method === "PATCH") {
       await run("update public.platform_enquiries set emailed = ($1::jsonb->>'emailed')::boolean where id = $2", [opt.body, Number((rest.match(/id=eq\.(\d+)/) || [])[1])]);
       return reply(undefined, 204);
@@ -148,6 +149,21 @@ test("resend confirmation: a new link that works with the sign-up's password", a
   assert.strictEqual(mails.length, 1); assert.strictEqual(mails[0].to, "late@gamma.example");
   assert.strictEqual((await auth("verify", { token: linkIn(mails[0], "verify"), password: "late password 1" })).status, 200);
   assert.strictEqual((await admin("action", boss.token, { kind: "user-resend", id: u.id })).status, 400, "already confirmed");
+});
+
+test("plans: the console sets a plan and end date, optionally on every workspace of the same owner; logged", async () => {
+  const r = await admin("action", boss.token, { kind: "org-plan", id: A, plan: "agency", ends: "2027-12-31", label: "Alpha Co" });
+  assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+  let o = await admin("overview", boss.token);
+  assert.strictEqual(o.body.plans[A].plan, "agency"); assert.ok(/^2027-12-31/.test(o.body.plans[A].ends));
+  assert.strictEqual(o.body.plans[B].plan, "trial", "other owners untouched");
+  assert.strictEqual((await admin("action", boss.token, { kind: "org-plan", id: A, plan: "gold" })).status, 400);
+  assert.strictEqual((await admin("action", ann.token, { kind: "org-plan", id: A, plan: "custom" })).status, 403, "not for workspace owners");
+  assert.strictEqual((await admin("action", boss.token, { kind: "org-plan", id: A, plan: "custom", all: true })).status, 200);
+  o = await admin("overview", boss.token);
+  assert.strictEqual(o.body.plans[A].plan, "custom"); assert.strictEqual(o.body.plans[A].ends, null);
+  const ev = (await db.query("select message from public.platform_events where source = 'admin' order by id desc limit 2")).rows.map((x) => x.message);
+  assert.ok(/set the Custom plan \(no end date\)/.test(ev[0]) && /set the Agency plan \(until 2027-12-31\)/.test(ev[1]), ev.join(" | "));
 });
 
 test("delete a workspace: the typed name must match; then its rows and encrypted tokens are gone", async () => {

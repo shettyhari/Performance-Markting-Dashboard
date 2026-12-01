@@ -133,6 +133,25 @@ revoke all on function public.platform_orgs(), public.platform_users(), public.p
 grant execute on function public.platform_orgs(), public.platform_users(), public.platform_db(), public.platform_set_org_active(uuid, boolean),
   public.platform_delete_org(uuid, text), public.platform_user_action(uuid, text), public.platform_prune() to service_role;
 
+-- set a workspace's plan (and optionally every workspace its owners own, e.g. all of an agency's client workspaces).
+-- p_ends null = no end date; a past date makes the workspace read-only (private.org_role) until it is renewed. Nothing is deleted.
+create or replace function public.platform_set_org_plan(p_org uuid, p_plan text, p_ends timestamptz, p_all boolean default false) returns integer
+language plpgsql security definer set search_path = '' as $$
+declare n integer;
+begin
+  if p_plan not in ('trial', 'starter', 'growth', 'business', 'agency', 'custom') then raise exception 'Unknown plan %', p_plan; end if;
+  update public.organizations o set plan = p_plan, plan_ends_at = p_ends
+   where o.id = p_org
+      or (p_all and o.id in (select m2.org_id from public.org_members m1
+                               join public.org_members m2 on m2.user_id = m1.user_id and m2.is_owner and m2.role = 'admin'
+                              where m1.org_id = p_org and m1.is_owner and m1.role = 'admin' and m1.user_id is not null));
+  get diagnostics n = row_count;
+  if n = 0 then raise exception 'Workspace not found.'; end if;
+  return n;
+end $$;
+revoke all on function public.platform_set_org_plan(uuid, text, timestamptz, boolean) from public, anon, authenticated;
+grant execute on function public.platform_set_org_plan(uuid, text, timestamptz, boolean) to service_role;
+
 -- enquiries from the website's contact / book-a-demo form (api/auth.js op=enquiry), listed in the console.
 -- These are people contacting the Qlarity team, not any workspace's leads. service_role only.
 create table if not exists public.platform_enquiries (

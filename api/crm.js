@@ -17,6 +17,7 @@ module.exports = D.logged("crm", async function handler(req, res) {
     if (pushKey || op === "push") {
       const org = await D.orgFromKey(pushKey || D.bearer(req), "crm_push");
       if (!org) return send(res, 401, { error: "Not allowed: unknown or revoked CRM push key." });
+      if (D.planOf(org).expired) return send(res, 402, { error: "This Qlarity workspace's plan or trial has ended, so it isn't taking new leads. Renew the plan to resume." });
       return await D.withOrg(org, () => ingestPush(req, res));
     }
 
@@ -25,6 +26,7 @@ module.exports = D.logged("crm", async function handler(req, res) {
       if (!(await D.cronAllowed(req))) return send(res, 401, { error: "Not allowed" });
       const org = await D.orgById(req.query && req.query.org);
       if (!org) return send(res, 404, { error: "Unknown workspace" });
+      if (D.planOf(org).expired) return send(res, 200, { skipped: "Plan or trial has ended: the workspace is read-only until it is renewed." });
       return await D.withOrg(org, async () => {
         const S = await D.orgSettings();
         if (!(await crmAccountStatus(S)).some((a) => a.configured)) return send(res, 200, { skipped: "No CRM API key set for this workspace." });

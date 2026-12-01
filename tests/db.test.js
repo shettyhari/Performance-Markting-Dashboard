@@ -147,6 +147,68 @@ test("server role with a workspace header: monitoring numbers for that workspace
   await as("service", B, async (tx) => assert.strictEqual(await count(tx, "select 1 from public.alerts_brand_daily(current_date - 1)"), 0));
 });
 
+/* ---------- plans ---------- */
+const DBJS = (() => { process.env.API_URL = process.env.API_URL || "https://db.test"; process.env.JWT_SECRET = process.env.JWT_SECRET || "test-secret-" + "p".repeat(40); return require("../api/_db"); })();
+const setPlan = (org, plan, ends) => db.query("update public.organizations set plan = $2, plan_ends_at = $3 where id = $1", [org, plan, ends || null]);
+const settingsOf = async (org) => (await db.query("select settings from public.org_settings where org_id = $1", [org])).rows[0].settings;
+test("plans: the limits in the database and in api/_db.js are the same", async () => {
+  for (const plan of ["trial", "starter", "growth", "business", "agency", "custom"])
+    assert.deepStrictEqual((await db.query("select private.plan_limits($1) as l", [plan])).rows[0].l, DBJS.PLANS[plan], plan);
+});
+test("plans: a new workspace starts a 14-day trial; my_orgs shows the plan; one trial workspace per login", async () => {
+  const r = (await db.query("select plan, plan_ends_at from public.organizations where id = $1", [A])).rows[0];
+  assert.strictEqual(r.plan, "trial");
+  const days = (new Date(r.plan_ends_at) - Date.now()) / 864e5; assert.ok(days > 13.9 && days <= 14, String(days));
+  const mine = (await as("alice", null, (tx) => tx.query("select plan, plan_expired, plan_limits from public.my_orgs() where id = $1", [A]))).rows[0];
+  assert.strictEqual(mine.plan, "trial"); assert.strictEqual(mine.plan_expired, false); assert.strictEqual(mine.plan_limits.label, "Free trial");
+  await assert.rejects(as("alice", null, (tx) => tx.query("select public.create_organization('Alpha Two')")), /Free trial plan includes 1 workspace\./);
+});
+test("plans: Starter / Growth limit brands and ticked ad accounts; going down is always allowed", async () => {
+  await setPlan(A, "starter");
+  const base = await settingsOf(A);
+  const save = (st) => as("alice", A, (tx) => tx.query("update public.org_settings set settings = $1 where org_id = $2", [JSON.stringify(st), A]));
+  await save(Object.assign({}, base, { brands: ["A1"] }));
+  await assert.rejects(save(Object.assign({}, base, { brands: ["A1", "A2"] })), /Starter plan includes 1 brand\./);
+  const acc = (n, on) => Array.from({ length: n }, (_, i) => ({ id: "act_" + i, name: "Acc " + i, on }));
+  await save(Object.assign({}, base, { brands: ["A1"], metaAccounts: acc(2, true), googleAccounts: acc(5, false) }));   // unticked Google accounts don't count
+  await assert.rejects(save(Object.assign({}, base, { brands: ["A1"], metaAccounts: acc(3, true) })), /Starter plan includes 2 connected ad accounts/);
+  await setPlan(A, "growth");
+  await save(Object.assign({}, base, { brands: ["A1"], metaAccounts: acc(2, true), googleAccounts: [{ id: "1", name: "G", on: true }] }));
+  await setPlan(A, "starter");   // now above Starter (3 accounts): still works, can go down, can't go up
+  await save(Object.assign({}, base, { brands: ["A1"], metaAccounts: acc(2, true), googleAccounts: [{ id: "1", name: "G", on: true }], other: 1 }));
+  await save(Object.assign({}, base, { brands: ["A1"], metaAccounts: acc(1, true), googleAccounts: [] }));
+  await setPlan(A, "business");
+  await save(Object.assign({}, base, { brands: ["A1", "A2", "A3"], metaAccounts: acc(9, true) }));
+  await save(base);
+});
+test("plans: an ended plan makes the workspace read-only for everyone; renewing restores it", async () => {
+  await setPlan(A, "growth", new Date(Date.now() - 864e5).toISOString());
+  const mine = (await as("alice", null, (tx) => tx.query("select role, plan_expired from public.my_orgs() where id = $1", [A]))).rows[0];
+  assert.strictEqual(mine.role, "viewer"); assert.strictEqual(mine.plan_expired, true);
+  await as("alice", A, async (tx) => assert.ok(await count(tx, "select 1 from public.crm_leads") >= 1, "data still readable"));
+  assert.ok(await fails(as("alice", A, (tx) => tx.query("insert into public.crm_leads (lead_id, created_on, status, brand) values ('L-ENDED', now(), 'New', 'A1')"))), "no writes");
+  assert.ok(await fails(as("alice", A, (tx) => tx.query("select public.set_org_secret('meta_access_token', 'X-1234')"))), "no token changes");
+  await assert.rejects(as("alice", null, (tx) => tx.query("select public.create_organization('Alpha Again')")), /has ended/);   // no fresh trial after one ends
+  await setPlan(A, "growth", new Date(Date.now() + 30 * 864e5).toISOString());
+  assert.strictEqual((await as("alice", null, (tx) => tx.query("select role from public.my_orgs() where id = $1", [A]))).rows[0].role, "admin");
+});
+test("plans: an Agency owner's new workspace is on the Agency plan, up to 15", async () => {
+  await setPlan(A, "agency", new Date(Date.now() + 365 * 864e5).toISOString());
+  const c = (await as("alice", null, (tx) => tx.query("select public.create_organization('Client One', 'INR', 330, 'CRM', array['C1','C2']) as id"))).rows[0].id;
+  const r = (await db.query("select plan, plan_ends_at from public.organizations where id = $1", [c])).rows[0];
+  assert.strictEqual(r.plan, "agency"); assert.strictEqual(String(r.plan_ends_at), String((await db.query("select plan_ends_at from public.organizations where id = $1", [A])).rows[0].plan_ends_at));
+  await db.query("delete from public.organizations where id = $1", [c]);
+  await setPlan(A, "trial", new Date(Date.now() + 14 * 864e5).toISOString());
+});
+
+test("plans: workspaces that existed before plans get Custom (no limits, no end date) when the schema is applied", async () => {
+  await db.exec("alter table public.organizations drop constraint if exists organizations_plan_check; alter table public.organizations drop column plan; alter table public.organizations drop column plan_ends_at");
+  await db.exec(sql("10-schema.sql"));
+  const r = (await db.query("select distinct plan, plan_ends_at from public.organizations")).rows;
+  assert.deepStrictEqual(r, [{ plan: "custom", plan_ends_at: null }]);
+  assert.strictEqual((await db.query("select column_default from information_schema.columns where table_name = 'organizations' and column_name = 'plan'")).rows[0].column_default, "'trial'::text");
+});
+
 (async () => {
   for (const [name, fn] of tests) {
     try { await fn(); passed++; console.log("✓ " + name); } catch (e) { console.log("✗ " + name + "\n   " + (e && e.message || e)); }

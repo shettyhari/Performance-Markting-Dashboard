@@ -117,6 +117,7 @@ async function runMetaCron(req, res) {
     if (!(await D.cronAllowed(req))) return send(res, 401, { error: "Not allowed" });
     const org = await D.orgById(req.query && req.query.org);
     if (!org) return send(res, 404, { error: "Unknown workspace" });
+    if (D.planOf(org).expired) return send(res, 200, { skipped: "Plan or trial has ended: the workspace is read-only until it is renewed." });
     return await D.withOrg(org, async () => {
     if (!(await D.orgSecret("meta_access_token"))) return send(res, 200, { skipped: "No Meta token for this workspace." });
     const S = await D.orgSettings(), stAt = D.settingsUpdatedAt();

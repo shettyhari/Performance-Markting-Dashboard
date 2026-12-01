@@ -25,6 +25,15 @@ create table if not exists public.organizations (
   created_by    uuid,
   created_at    timestamptz not null default now()
 );
+-- plans (see private.plan_limits): set from the CEO console; a new workspace starts on a 14-day trial (create_organization).
+-- Workspaces that existed before plans get 'custom' (no limits, no end date), so nobody loses access.
+alter table public.organizations add column if not exists plan text;
+alter table public.organizations add column if not exists plan_ends_at timestamptz;
+update public.organizations set plan = 'custom' where plan is null;
+alter table public.organizations alter column plan set default 'trial';
+alter table public.organizations alter column plan set not null;
+alter table public.organizations drop constraint if exists organizations_plan_check;
+alter table public.organizations add constraint organizations_plan_check check (plan in ('trial', 'starter', 'growth', 'business', 'agency', 'custom'));
 
 create table if not exists public.org_members (
   org_id     uuid not null references public.organizations (id) on delete cascade,
@@ -51,7 +60,8 @@ grant execute on function private.current_org() to authenticated, service_role;
 -- the signed-in login's role in a workspace: its own linked account, or an invite whose email the login has proven
 create or replace function private.org_role(p_org uuid) returns text
 language sql stable security definer set search_path = '' as $$
-  select m.role
+  select case when exists (select 1 from public.organizations o where o.id = p_org and o.plan_ends_at is not null and o.plan_ends_at < now())
+              then 'viewer' else m.role end   -- plan or trial ended: read-only until the plan is renewed (nothing is deleted)
     from public.org_members m
     join auth.users u on u.id = (select auth.uid())
    where m.org_id = p_org
@@ -76,6 +86,28 @@ language sql stable security definer set search_path = '' as $$
 $$;
 revoke all on function private.is_owner(uuid) from public;
 grant execute on function private.is_owner(uuid) to authenticated;
+
+-- what each plan includes (null = no limit). The same table is in api/_db.js (PLANS); tests/db.test.js checks they match.
+--   workspaces: workspaces one owner may have on this plan · brands / ad_accounts: per workspace (ticked Meta + Google accounts)
+--   ai: Ask Qlarity and the AI digest · builder: Report builder (custom KPI reports)
+create or replace function private.plan_limits(p_plan text) returns jsonb
+language sql immutable set search_path = '' as $$
+  select (case p_plan
+    when 'trial'    then '{"label":"Free trial","workspaces":1,"brands":null,"ad_accounts":null,"ai":true,"builder":true}'
+    when 'starter'  then '{"label":"Starter","workspaces":1,"brands":1,"ad_accounts":2,"ai":false,"builder":false}'
+    when 'growth'   then '{"label":"Growth","workspaces":1,"brands":1,"ad_accounts":3,"ai":true,"builder":true}'
+    when 'business' then '{"label":"Business","workspaces":null,"brands":null,"ad_accounts":null,"ai":true,"builder":true}'
+    when 'agency'   then '{"label":"Agency","workspaces":15,"brands":null,"ad_accounts":null,"ai":true,"builder":true}'
+    else                 '{"label":"Custom","workspaces":null,"brands":null,"ad_accounts":null,"ai":true,"builder":true}' end)::jsonb
+$$;
+grant execute on function private.plan_limits(text) to authenticated, service_role;
+create or replace function private.plan_state(p_org uuid) returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object('plan', o.plan, 'ends_at', o.plan_ends_at, 'expired', coalesce(o.plan_ends_at < now(), false), 'limits', private.plan_limits(o.plan))
+    from public.organizations o where o.id = p_org
+$$;
+revoke all on function private.plan_state(uuid) from public;
+grant execute on function private.plan_state(uuid) to authenticated, service_role;
 create or replace function private.my_role() returns text language sql stable set search_path = '' as $$ select private.org_role(private.current_org()) $$;
 grant execute on function private.my_role() to authenticated;
 create or replace function private.who() returns text language sql stable set search_path = '' as $$ select nullif(lower(coalesce(auth.jwt() ->> 'email', '')), '') $$;
@@ -458,15 +490,30 @@ grant select on public.org_ai_config to authenticated;
 create or replace function public.create_organization(p_name text, p_currency text default 'INR', p_tz_offset_min integer default 330,
                                                       p_crm_name text default 'CRM', p_brands text[] default '{}')
 returns uuid language plpgsql security definer set search_path = '' as $$
-declare uid uuid := auth.uid(); em text; o uuid; b text[];
+declare uid uuid := auth.uid(); em text; o uuid; b text[]; bp text; be timestamptz; owned integer; cap integer;
 begin
   select lower(email) into em from auth.users where id = uid and email_confirmed_at is not null;
   if em is null then raise exception 'Confirm your email first.'; end if;
-  if (select count(*) from public.org_members where user_id = uid and role = 'admin') >= 10 then raise exception 'Limit reached: 10 workspaces per person.'; end if;
+  -- the plan a new workspace gets: the best current plan among the workspaces this login owns (an agency's new client workspace
+  -- is on its Agency plan); a login that owns none starts a 14-day trial
+  select count(*) into owned from public.org_members m join public.organizations x on x.id = m.org_id
+   where m.user_id = uid and m.is_owner and m.role = 'admin';
+  select x.plan, x.plan_ends_at into bp, be
+    from public.org_members m join public.organizations x on x.id = m.org_id
+   where m.user_id = uid and m.is_owner and m.role = 'admin' and x.active and (x.plan_ends_at is null or x.plan_ends_at > now())
+   order by array_position(array['custom', 'business', 'agency', 'growth', 'starter', 'trial'], x.plan), x.plan_ends_at desc nulls first
+   limit 1;
+  if bp is null and owned > 0 then raise exception 'Your plan or free trial has ended. Choose a plan to add another workspace.'; end if;
+  if bp is null then bp := 'trial'; be := now() + interval '14 days'; end if;
+  cap := coalesce((private.plan_limits(bp) ->> 'workspaces')::integer, 50);
+  if owned >= cap then
+    raise exception 'Your % plan includes % workspace%. Upgrade your plan to add more.', private.plan_limits(bp) ->> 'label', cap, case when cap = 1 then '' else 's' end;
+  end if;
   b := array(select distinct btrim(x) from unnest(coalesce(p_brands, '{}')) x where btrim(x) <> '' limit 50);
-  insert into public.organizations (name, currency, tz_offset_min, crm_name, created_by)
-    values (btrim(p_name), upper(coalesce(nullif(btrim(p_currency), ''), 'INR')), coalesce(p_tz_offset_min, 330), coalesce(nullif(btrim(p_crm_name), ''), 'CRM'), uid)
+  insert into public.organizations (name, currency, tz_offset_min, crm_name, created_by, plan, plan_ends_at)
+    values (btrim(p_name), upper(coalesce(nullif(btrim(p_currency), ''), 'INR')), coalesce(p_tz_offset_min, 330), coalesce(nullif(btrim(p_crm_name), ''), 'CRM'), uid, bp, be)
     returning id into o;
+  if (private.plan_limits(bp) ->> 'brands') is not null then b := b[1:(private.plan_limits(bp) ->> 'brands')::integer]; end if;
   insert into public.org_members (org_id, email, user_id, role, is_owner, invited_by) values (o, em, uid, 'admin', true, em);
   insert into public.org_settings (org_id, settings, updated_by)
     values (o, jsonb_build_object('brands', to_jsonb(b), 'keywords', coalesce((select jsonb_agg(jsonb_build_array(x, x)) from unnest(b) x), '[]'::jsonb)), em);
@@ -491,15 +538,46 @@ grant execute on function public.accept_invites() to authenticated;
 
 drop function if exists public.my_orgs();
 create function public.my_orgs()
-returns table (id uuid, public_id text, name text, logo text, currency text, tz_offset_min integer, crm_name text, role text, is_owner boolean)
+returns table (id uuid, public_id text, name text, logo text, currency text, tz_offset_min integer, crm_name text, role text, is_owner boolean,
+               plan text, plan_ends_at timestamptz, plan_expired boolean, plan_limits jsonb)
 language sql stable security definer set search_path = '' as $$
-  select o.id, o.public_id, o.name, o.logo, o.currency, o.tz_offset_min, o.crm_name, private.org_role(o.id), private.is_owner(o.id)
+  select o.id, o.public_id, o.name, o.logo, o.currency, o.tz_offset_min, o.crm_name, private.org_role(o.id), private.is_owner(o.id),
+         o.plan, o.plan_ends_at, coalesce(o.plan_ends_at < now(), false), private.plan_limits(o.plan)
     from public.organizations o
    where o.active and private.org_role(o.id) is not null
    order by o.name
 $$;
 revoke all on function public.my_orgs() from public, anon;
 grant execute on function public.my_orgs() to authenticated;
+
+-- plan limits on workspace settings: the number of brands and of ticked ad accounts (Meta + Google) may not grow past the plan.
+-- Only increases are refused, so a workspace already above a lower plan's limit keeps working and can still remove things.
+create or replace function private.ad_account_count(s jsonb) returns integer language sql immutable set search_path = '' as $$
+  select (select count(*) from jsonb_array_elements(case when jsonb_typeof(s -> 'metaAccounts') = 'array' then s -> 'metaAccounts' else '[]'::jsonb end) a
+           where coalesce(a ->> 'on', 'true') <> 'false')::integer
+       + (select count(*) from jsonb_array_elements(case when jsonb_typeof(s -> 'googleAccounts') = 'array' then s -> 'googleAccounts' else '[]'::jsonb end) a
+           where a ->> 'on' = 'true')::integer
+$$;
+create or replace function private.brand_count(s jsonb) returns integer language sql immutable set search_path = '' as $$
+  select case when jsonb_typeof(s -> 'brands') = 'array' then jsonb_array_length(s -> 'brands') else 0 end
+$$;
+create or replace function private.check_plan_limits() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare l jsonb := private.plan_limits((select plan from public.organizations where id = new.org_id));
+        nb integer := private.brand_count(new.settings); na integer := private.ad_account_count(new.settings);
+        ob integer := 0; oa integer := 0;
+begin
+  if tg_op = 'UPDATE' then ob := private.brand_count(old.settings); oa := private.ad_account_count(old.settings); end if;
+  if (l ->> 'brands') is not null and nb > (l ->> 'brands')::integer and nb > ob then
+    raise exception 'Your % plan includes % brand%. Upgrade to Business or Agency for more brands.', l ->> 'label', l ->> 'brands', case when l ->> 'brands' = '1' then '' else 's' end;
+  end if;
+  if (l ->> 'ad_accounts') is not null and na > (l ->> 'ad_accounts')::integer and na > oa then
+    raise exception 'Your % plan includes % connected ad accounts. Upgrade your plan to connect more.', l ->> 'label', l ->> 'ad_accounts';
+  end if;
+  return new;
+end $$;
+drop trigger if exists check_plan_limits on public.org_settings;
+create trigger check_plan_limits before insert or update of settings on public.org_settings for each row execute function private.check_plan_limits();
 
 -- tokens: admins store / replace / clear; the value goes into Vault and is never readable by the browser
 create or replace function public.set_org_secret(p_key text, p_value text) returns text

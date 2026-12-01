@@ -16,11 +16,13 @@ async function cron(req, res, mode) {
   if (!(await D.cronAllowed(req))) return D.send(res, 401, { error: "Not allowed" });
   const org = await D.orgById(req.query.org);
   if (!org) return D.send(res, 404, { error: "Unknown workspace" });
+  if (D.planOf(org).expired) return D.send(res, 200, { skipped: "Plan or trial has ended: the workspace is read-only until it is renewed." });
   return D.withOrg(org, async () => {
     const S = await D.orgSettings();
     if (mode === "capi") return D.send(res, 200, await require("./_capi").run(S));
     if (mode === "audiences") return D.send(res, 200, await require("./_audiences").run(S));
     if (mode === "digest") {
+      if (!D.planOf(org).limits.ai) return D.send(res, 200, { skipped: "AI insights aren't included in the " + D.planOf(org).label + " plan." });
       if (!(S.ai || {}).digest) return D.send(res, 200, { skipped: "AI digest is off (Settings › Attribution & sync)." });
       const T = require("./_tg"), A = require("./_alertlib");
       if (!T.configured()) return D.send(res, 200, { skipped: "Telegram is not set up on this site." });
@@ -79,7 +81,10 @@ module.exports = D.logged("suite", async function handler(req, res) {
         case "tracking-status": return D.send(res, 200, await trackingStatus(S, +q.days || 7));
         case "capi-run": if (req.method !== "POST") break; if (!canRun) return D.send(res, 403, { error: "Admins and editors only." }); return D.send(res, 200, await require("./_capi").run(S, { force: true }));
         case "audiences-run": if (req.method !== "POST") break; if (!canRun) return D.send(res, 403, { error: "Admins and editors only." }); return D.send(res, 200, await require("./_audiences").run(S, { force: true }));
-        case "ask": { if (req.method !== "POST") break; const b = body(req); if (!String(b.question || "").trim()) return D.send(res, 400, { error: "Ask a question." });
+        case "ask": { if (req.method !== "POST") break;
+          if (!me.plan.limits.ai) return D.send(res, 402, { error: "Ask Qlarity isn't included in the " + me.plan.label + " plan. Upgrade to Growth or above to use AI insights.", plan: me.plan.plan });
+          if (me.plan.expired) return D.send(res, 402, { error: "Your plan or free trial has ended, so Ask Qlarity is paused. Renew your plan to continue.", plan: me.plan.plan });
+          const b = body(req); if (!String(b.question || "").trim()) return D.send(res, 400, { error: "Ask a question." });
           return D.send(res, 200, await require("./_ai").ask(S, b.question, b.history, b.context)); }
         case "ai-models": { if (req.method !== "POST") break; if (!me.owner) return D.send(res, 403, { error: "Only the workspace owner manages AI settings." });
           return D.send(res, 200, { models: await require("./_ai").models(String(body(req).provider || "")) }); }

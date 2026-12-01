@@ -7,7 +7,7 @@ set -uo pipefail
 . /etc/lp.env
 P="${1:?usage: lp-fanout /api/path[?query]}"
 case "$P" in *\?*) SEP="&";; *) SEP="?";; esac
-ORGS=$(sudo -u postgres psql -d lp -qtAc "select id from public.organizations where active order by created_at") || { logger -t lp-fanout "database not reachable"; exit 1; }
+ORGS=$(sudo -u postgres psql -d lp -qtAc "select id from public.organizations where active and (plan_ends_at is null or plan_ends_at > now()) order by created_at") || { logger -t lp-fanout "database not reachable"; exit 1; }
 [ -n "$ORGS" ] || exit 0
 for ORG in $ORGS; do
   (

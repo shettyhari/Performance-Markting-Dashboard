@@ -155,6 +155,7 @@
     return {adLevel: false, rows: order.map(function(ks){ var g = groups[ks], o = derive(g.o); B.dims.forEach(function(d, i){ o[d] = g.k[i]; }); return o; })};
   }
   function viewBuilder(){
+    if (typeof planAllows === "function" && !planAllows("builder")) return planLock("The report builder", "Growth");
     var B = bState(), S = state.settings, saved = S.customReports || [];
     var toggle = function(arr, k){ var i = arr.indexOf(k); if (i >= 0) arr.splice(i, 1); else arr.push(k); render(); };
     var box = el("section", {cls: "panel"}, head("Build your own report", "Pick how to group the data and which numbers to show. Uses the data and dates loaded at the top, with the dashboard's own definitions. Grouping by owner, status, source or date shows CRM numbers only (spend isn't known per lead)."));

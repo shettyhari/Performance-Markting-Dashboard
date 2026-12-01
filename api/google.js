@@ -18,6 +18,7 @@ module.exports = D.logged("google", async function handler(req, res) {
       if (!(await D.cronAllowed(req))) return D.send(res, 401, { error: "Not allowed" });
       const org = await D.orgById(req.query && req.query.org);
       if (!org) return D.send(res, 404, { error: "Unknown workspace" });
+      if (D.planOf(org).expired) return D.send(res, 200, { skipped: "Plan or trial has ended: the workspace is read-only until it is renewed." });
       return await D.withOrg(org, async () => {
         if (!(await G.configured())) return D.send(res, 200, { skipped: "Google Ads isn't connected for this workspace." });
         const S = await D.orgSettings();
