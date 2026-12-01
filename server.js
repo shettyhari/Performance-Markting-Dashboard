@@ -39,10 +39,14 @@ const MIME = {
 const REWRITES = {
   "/": "/index.html",
   "/app": "/app.html",
+  "/platform": "/platform.html",
   "/features": "/features.html",
-  "/how-it-works": "/how-it-works.html",
+  "/solutions": "/solutions.html",
   "/integrations": "/integrations.html",
-  "/roi-calculator": "/roi-calculator.html",
+  "/about": "/about.html",
+  "/contact": "/contact.html",
+  "/resources": "/resources.html",
+  "/faq": "/faq.html",
   "/pricing": "/pricing.html",
   "/admin": "/admin.html",
   "/privacy": "/privacy.html",
@@ -55,6 +59,10 @@ const PORT = process.env.PORT || 3000;
 const server = http.createServer((req, res) => {
   const parsed = url.parse(req.url, true);
   let pathname = parsed.pathname || "/";
+
+  // Redirects (same as vercel.json "redirects")
+  const REDIRECTS = { "/how-it-works": "/#how-it-works", "/roi-calculator": "/pricing", "/index.html": "/" };
+  if (REDIRECTS[pathname]) { res.statusCode = 308; res.setHeader("location", REDIRECTS[pathname]); return res.end(); }
 
   // Rewrites
   if (REWRITES[pathname]) {

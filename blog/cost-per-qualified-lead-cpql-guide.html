@@ -1,166 +1,50 @@
 <!DOCTYPE html>
-<html lang="en" class="scroll-smooth">
+<html lang="en" class="no-js">
 <head>
-  <!-- Google Tag Manager -->
-  <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-TVJXDRJR"></script>
-  <script>
-    window.dataLayer = window.dataLayer || [];
-    function gtag(){dataLayer.push(arguments);}
-    gtag('js', new Date());
-  </script>
-  <!-- End Google Tag Manager -->
-
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Cost Per Qualified Lead (CPQL): The Complete Guide to Stopping Wasted Ad Spend | Qlarity</title>
-  <meta name="description" content="Master Cost Per Qualified Lead (CPQL). Learn the CPQL formula, CPL vs CPQL benchmarks for Indian agencies, CRM pipeline sync, and how to eliminate wasted ad spend on Meta and Google." />
-  <meta name="keywords" content="Cost Per Qualified Lead, CPQL formula, CPL vs CPQL, calculate CPQL, lead quality attribution, stop wasted ad spend, Meta ads CPQL, Google ads lead quality" />
-  <link rel="canonical" href="https://getqlarity.online/blog/cost-per-qualified-lead-cpql-guide" />
-  <meta name="robots" content="index, follow, max-image-preview:large" />
-  <meta name="theme-color" content="#14213D" />
-
-  <!-- Favicons -->
-  <link rel="icon" href="/favicon.ico" sizes="any" />
-  <link rel="shortcut icon" href="/favicon.ico" />
-  <link rel="icon" type="image/png" sizes="48x48" href="/brand/qlarity-icon-48.png" />
-  <link rel="icon" type="image/png" sizes="192x192" href="/brand/qlarity-icon-192.png" />
-  <link rel="apple-touch-icon" sizes="180x180" href="/brand/qlarity-icon-180.png" />
-  <link rel="manifest" href="/site.webmanifest" />
-
-  <!-- Open Graph / Twitter Meta -->
-  <meta property="og:type" content="article" />
-  <meta property="og:site_name" content="Qlarity" />
-  <meta property="og:title" content="Cost Per Qualified Lead (CPQL): The Complete Guide to Stopping Wasted Ad Spend" />
-  <meta property="og:description" content="Why CPL is lying to your marketing team, the mathematical CPQL formula, and how leading agencies cut acquisition waste by 34%." />
-  <meta property="og:url" content="https://getqlarity.online/blog/cost-per-qualified-lead-cpql-guide" />
-  <meta property="og:image" content="https://getqlarity.online/brand/qlarity-og.png" />
-  <meta property="article:published_time" content="2026-11-22T08:00:00+05:30" />
-  <meta property="article:modified_time" content="2026-11-22T08:00:00+05:30" />
-  <meta property="article:author" content="Harikrishna Shetty" />
-  <meta property="article:section" content="Attribution & Analytics" />
-  <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="Cost Per Qualified Lead (CPQL): Stop Burning Ad Budget" />
-  <meta name="twitter:description" content="Calculate true CPQL and connect CRM stages back into Meta and Google Ads algorithms." />
-  <meta name="twitter:image" content="https://getqlarity.online/brand/qlarity-og.png" />
-
-  <!-- Structured Data: BlogPosting & BreadcrumbList -->
-  <script type="application/ld+json">
-    {
-      "@context": "https://schema.org",
-      "@graph": [
-        {
-          "@type": "BlogPosting",
-          "@id": "https://getqlarity.online/blog/cost-per-qualified-lead-cpql-guide#article",
-          "headline": "Cost Per Qualified Lead (CPQL): The Complete Guide to Stopping Wasted Ad Spend",
-          "description": "Learn the mathematical formula for Cost Per Qualified Lead (CPQL), how to connect CRM sales stages back to ad networks, and how top agencies eliminate wasted ad spend.",
-          "mainEntityOfPage": "https://getqlarity.online/blog/cost-per-qualified-lead-cpql-guide",
-          "datePublished": "2026-11-22T08:00:00+05:30",
-          "dateModified": "2026-11-22T08:00:00+05:30",
-          "author": {
-            "@type": "Person",
-            "name": "Harikrishna Shetty",
-            "jobTitle": "Performance Attribution Specialist",
-            "url": "https://getqlarity.online/"
-          },
-          "publisher": {
-            "@type": "Organization",
-            "name": "Qlarity",
-            "url": "https://getqlarity.online/",
-            "logo": {
-              "@type": "ImageObject",
-              "url": "https://getqlarity.online/brand/qlarity-icon-512.png",
-              "width": 512,
-              "height": 512
-            }
-          },
-          "image": "https://getqlarity.online/brand/qlarity-og.png",
-          "articleSection": "Attribution & Analytics",
-          "keywords": "Cost Per Qualified Lead, CPQL, CPL vs CPQL, lead quality attribution, stop wasted ad spend"
-        },
-        {
-          "@type": "BreadcrumbList",
-          "@id": "https://getqlarity.online/blog/cost-per-qualified-lead-cpql-guide#breadcrumb",
-          "itemListElement": [
-            {
-              "@type": "ListItem",
-              "position": 1,
-              "name": "Home",
-              "item": "https://getqlarity.online/"
-            },
-            {
-              "@type": "ListItem",
-              "position": 2,
-              "name": "Blog",
-              "item": "https://getqlarity.online/blog"
-            },
-            {
-              "@type": "ListItem",
-              "position": 3,
-              "name": "Cost Per Qualified Lead (CPQL) Guide",
-              "item": "https://getqlarity.online/blog/cost-per-qualified-lead-cpql-guide"
-            }
-          ]
-        }
-      ]
-    }
-  </script>
-
-  <!-- Google Fonts & Tailwind -->
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Playfair+Display:wght@700;800&display=swap" rel="stylesheet" />
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          colors: {
-            linen: { DEFAULT: '#F1ECE3', canvas: '#F1ECE3', top: '#E8E1D5', card: '#DFD7C7', soft: '#F8F5F0' },
-            navy: { DEFAULT: '#14213D', dark: '#0C1527', light: '#1F3158', soft: '#E8EBF2' },
-            amber: { DEFAULT: '#FFB020', hover: '#E59A12', light: '#FFF4E0' },
-            aubergine: { DEFAULT: '#14213D', dark: '#0C1527', light: '#1F3158' },
-            marigold: { DEFAULT: '#FFB020', hover: '#E59A12' },
-            icesilver: { canvas: '#F1ECE3', top: '#E8E1D5', card: '#DFD7C7' },
-          },
-          fontFamily: {
-            serif: ['"Playfair Display"', 'Georgia', 'serif'],
-            sans: ['Inter', 'system-ui', 'sans-serif'],
-          },
-        },
-      },
-    };
-  </script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cost Per Qualified Lead (CPQL): The Complete Guide to Stopping Wasted Ad Spend | Qlarity</title>
+<meta name="description" content="Master Cost Per Qualified Lead (CPQL). Learn the CPQL formula, CPL vs CPQL benchmarks for Indian agencies, CRM pipeline sync, and how to eliminate wasted ad spend on Meta and Google.">
+<link rel="canonical" href="https://getqlarity.online/blog/cost-per-qualified-lead-cpql-guide">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="theme-color" content="#101D35">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Qlarity">
+<meta property="og:title" content="Cost Per Qualified Lead (CPQL): The Complete Guide to Stopping Wasted Ad Spend">
+<meta property="og:description" content="Master Cost Per Qualified Lead (CPQL). Learn the CPQL formula, CPL vs CPQL benchmarks for Indian agencies, CRM pipeline sync, and how to eliminate wasted ad spend on Meta and Google.">
+<meta property="og:url" content="https://getqlarity.online/blog/cost-per-qualified-lead-cpql-guide">
+<meta property="og:image" content="https://getqlarity.online/brand/qlarity-og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Qlarity — Your Business. Your Data. Complete Clarity.">
+<meta property="og:locale" content="en_IN">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Cost Per Qualified Lead (CPQL): The Complete Guide to Stopping Wasted Ad Spend">
+<meta name="twitter:description" content="Master Cost Per Qualified Lead (CPQL). Learn the CPQL formula, CPL vs CPQL benchmarks for Indian agencies, CRM pipeline sync, and how to eliminate wasted ad spend on Meta and Google.">
+<meta name="twitter:image" content="https://getqlarity.online/brand/qlarity-og.png">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="192x192" href="/brand/qlarity-icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/brand/qlarity-icon-180.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;display=swap">
+<link rel="stylesheet" href="/site.css">
+<script src="https://cdn.tailwindcss.com"></script>
+<script>tailwind.config={corePlugins:{preflight:false},theme:{extend:{colors:{linen:{DEFAULT:'#F5F7FC',canvas:'#F5F7FC',top:'#EEF2FA',card:'#E3E8F2',soft:'#F9FAFD'},navy:{DEFAULT:'#101D35',dark:'#0B1426',light:'#18284A',soft:'#EAF0FF'},amber:{DEFAULT:'#356BFF',hover:'#2453D9',light:'#EAF0FF'},aubergine:{DEFAULT:'#101D35',dark:'#0B1426',light:'#18284A'},marigold:{DEFAULT:'#C9D8FF',hover:'#B3C8FF'},icesilver:{canvas:'#F5F7FC',top:'#EEF2FA',card:'#E3E8F2'}},fontFamily:{serif:['Inter','system-ui','sans-serif'],sans:['Inter','system-ui','sans-serif']}}}};</script>
+<script type="application/ld+json">[{"@context":"https://schema.org","@type":"Organization","@id":"https://getqlarity.online/#org","name":"Qlarity","url":"https://getqlarity.online/","logo":"https://getqlarity.online/brand/qlarity-icon-512.png","slogan":"From Data to Decisions."},{"@context":"https://schema.org","@type":"WebPage","@id":"https://getqlarity.online/blog/cost-per-qualified-lead-cpql-guide#page","url":"https://getqlarity.online/blog/cost-per-qualified-lead-cpql-guide","name":"Cost Per Qualified Lead (CPQL): The Complete Guide to Stopping Wasted Ad Spend | Qlarity","description":"Master Cost Per Qualified Lead (CPQL). Learn the CPQL formula, CPL vs CPQL benchmarks for Indian agencies, CRM pipeline sync, and how to eliminate wasted ad spend on Meta and Google.","isPartOf":{"@type":"WebSite","@id":"https://getqlarity.online/#site","url":"https://getqlarity.online/","name":"Qlarity"},"breadcrumb":{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://getqlarity.online/"},{"@type":"ListItem","position":2,"name":"Blog","item":"https://getqlarity.online/blog"},{"@type":"ListItem","position":3,"name":"Cost Per Qualified Lead (CPQL): The Complete Guide to Stopping Wasted Ad Spend","item":"https://getqlarity.online/blog/cost-per-qualified-lead-cpql-guide"}]}},{"@context":"https://schema.org","@type":"Article","headline":"Cost Per Qualified Lead (CPQL): The Complete Guide to Stopping Wasted Ad Spend","description":"Master Cost Per Qualified Lead (CPQL). Learn the CPQL formula, CPL vs CPQL benchmarks for Indian agencies, CRM pipeline sync, and how to eliminate wasted ad spend on Meta and Google.","datePublished":"2026-11-22T08:00:00+05:30","image":"https://getqlarity.online/brand/qlarity-og.png","mainEntityOfPage":"https://getqlarity.online/blog/cost-per-qualified-lead-cpql-guide","publisher":{"@id":"https://getqlarity.online/#org"}}]</script>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src='https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);})(window,document,'script','dataLayer','GTM-TVJXDRJR');</script>
+<!-- End Google Tag Manager -->
 </head>
-<body class="font-sans text-[#14213D] bg-[#F1ECE3] antialiased selection:bg-amber selection:text-navy">
-  <!-- Google Tag Manager (noscript) -->
-  <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-TVJXDRJR"
-  height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
-  <!-- End Google Tag Manager (noscript) -->
-
-  <!-- Header -->
-  <header class="sticky top-0 z-50 bg-icesilver-top/90 backdrop-blur-md border-b border-icesilver-card/80">
-    <div class="max-w-5xl mx-auto px-4 sm:px-6 h-20 flex items-center justify-between">
-      <a href="/" aria-label="Qlarity — Measure, Analyse, Grow" class="inline-flex items-center select-none shrink-0">
-        <img src="/brand/qlarity-logo.png" alt="Qlarity — Measure, Analyse, Grow" class="h-11 sm:h-13 w-auto object-contain" width="906" height="326" />
-      </a>
-      <nav class="hidden md:flex items-center gap-7 text-sm font-medium text-[#2A2433]">
-        <a href="/" class="hover:text-aubergine transition py-2">Home</a>
-        <a href="/features" class="hover:text-aubergine transition py-2">Features</a>
-        <a href="/how-it-works" class="hover:text-aubergine transition py-2">How It Works</a>
-        <a href="/integrations" class="hover:text-aubergine transition py-2">Integrations</a>
-        <a href="/roi-calculator" class="hover:text-aubergine transition py-2">ROI Calculator</a>
-        <a href="/pricing" class="hover:text-aubergine transition py-2">Pricing</a>
-        <a href="/blog" class="text-aubergine font-bold py-2">Blog</a>
-        <a href="/app" class="hover:text-aubergine font-semibold transition py-2 inline-flex items-center gap-1">Open App &rarr;</a>
-      </nav>
-      <button type="button" data-open-demo class="bg-marigold hover:bg-marigold-hover text-aubergine font-semibold text-xs sm:text-sm px-5 py-2.5 rounded-full shadow-sm transition cursor-pointer">
-        Request a Demo
-      </button>
-    </div>
-  </header>
-
-  <!-- Article Hero -->
-  <header class="bg-gradient-to-b from-icesilver-top via-icesilver-canvas to-white pt-12 pb-10 px-4 sm:px-6 border-b border-icesilver-card/60">
+<body>
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-TVJXDRJR" height="0" width="0" style="display:none;visibility:hidden" title="Google Tag Manager"></iframe></noscript>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-head"><div class="wrap head-in"><a class="logo" href="/" aria-label="Qlarity home"><img src="/brand/qlarity-logo.png" alt="Qlarity" width="906" height="326"></a><nav class="nav" aria-label="Main"><a href="/platform">Platform</a><a href="/features">Features</a><a href="/solutions">Solutions</a><a href="/integrations">Integrations</a><a href="/pricing">Pricing</a><a href="/resources">Resources</a></nav><div class="head-cta"><a class="login" href="/app">Login</a><a class="btn btn-primary btn-sm" href="/app?signup=1" data-cta="header_trial">Start Free Trial</a></div><button class="menu-btn" id="menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobile-nav"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></div></header>
+<nav class="mobile-nav" id="mobile-nav" aria-label="Mobile" aria-hidden="true"><a class="m-link" href="/platform">Platform</a><a class="m-link" href="/features">Features</a><a class="m-link" href="/solutions">Solutions</a><a class="m-link" href="/integrations">Integrations</a><a class="m-link" href="/pricing">Pricing</a><a class="m-link" href="/resources">Resources</a><a class="m-link" href="/about">About</a><a class="m-link" href="/contact">Contact</a><div class="m-cta"><a class="btn btn-primary btn-lg" href="/app?signup=1" data-cta="mobile_trial">Start Free Trial</a><a class="btn btn-ghost btn-lg" href="/app">Login</a></div></nav>
+<main id="main">
+<article class="post"><!-- Article Hero -->
+  <div class="bg-gradient-to-b from-icesilver-top via-icesilver-canvas to-white pt-12 pb-10 px-4 sm:px-6 border-b border-icesilver-card/60">
     <div class="max-w-3xl mx-auto">
       <nav aria-label="Breadcrumb" class="inline-flex items-center gap-2 text-xs font-medium text-gray-500 mb-6">
         <a href="/" class="hover:text-aubergine">Home</a>
@@ -196,10 +80,10 @@
         </div>
       </div>
     </div>
-  </header>
+  </div>
 
   <!-- Main Article Body -->
-  <main class="max-w-3xl mx-auto px-4 sm:px-6 py-12 text-[#2A2433] leading-relaxed">
+  <div class="max-w-3xl mx-auto px-4 sm:px-6 py-12 text-[#2A2433] leading-relaxed">
 
     <!-- Key Takeaways Box -->
     <div class="bg-icesilver-canvas rounded-2xl p-6 sm:p-8 border border-icesilver-card mb-10">
@@ -461,109 +345,10 @@
         </a>
       </div>
     </div>
-  </main>
-
-  <!-- Footer -->
-  <footer class="bg-aubergine text-white pt-12 pb-8 px-4 sm:px-6 mt-16">
-    <div class="max-w-4xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-6 border-b border-white/15 pb-8 text-xs text-white/75">
-      <div class="flex items-center gap-3">
-        <img src="/brand/qlarity-logo-dark.png" alt="Qlarity" class="h-7 w-auto object-contain" width="906" height="326" />
-        <span>&bull; Measure &bull; Analyse &bull; Grow</span>
-      </div>
-      <div class="flex items-center gap-5">
-        <a href="/" class="hover:text-white transition">Home</a>
-        <a href="/blog" class="hover:text-white transition">Blog</a>
-        <a href="/privacy" class="hover:text-white transition">Privacy</a>
-        <a href="/terms" class="hover:text-white transition">Terms</a>
-      </div>
-    </div>
-    <div class="max-w-4xl mx-auto pt-6 text-center text-xs text-white/50">
-      &copy; 2026 Getqlarity.online. All rights reserved.
-    </div>
-  </footer>
-
-  <!-- Demo Modal -->
-  <div id="demo-modal" role="dialog" aria-modal="true" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-aubergine-dark/70 backdrop-blur-xs">
-    <div class="bg-white rounded-2xl max-w-md w-full p-6 sm:p-8 shadow-2xl border border-icesilver-card relative">
-      <button type="button" id="close-modal-btn" class="absolute top-4 right-4 w-8 h-8 rounded-full bg-icesilver-canvas hover:bg-icesilver-card text-aubergine flex items-center justify-center font-bold cursor-pointer">&times;</button>
-      <div id="demo-form-container">
-        <span class="text-[11px] font-semibold uppercase tracking-wider text-amber-700">Live Product Walkthrough</span>
-        <h2 class="font-serif text-2xl font-bold text-aubergine mt-1">Request Your Qlarity Demo</h2>
-        <p class="text-xs text-gray-600 mt-1.5">See how Qlarity tracks your exact CPQL across every ad account.</p>
-        <form id="demo-form" class="mt-5 space-y-4" novalidate>
-          <div>
-            <label for="lead-name" class="block text-xs font-semibold text-aubergine mb-1">Full Name *</label>
-            <input id="lead-name" name="name" type="text" required placeholder="Alex Morgan" class="w-full px-3.5 py-2.5 rounded-xl border border-icesilver-card text-sm focus:outline-none focus:border-aubergine" />
-          </div>
-          <div>
-            <label for="lead-email" class="block text-xs font-semibold text-aubergine mb-1">Work Email *</label>
-            <input id="lead-email" name="email" type="email" required placeholder="alex@growthagency.com" class="w-full px-3.5 py-2.5 rounded-xl border border-icesilver-card text-sm focus:outline-none focus:border-aubergine" />
-          </div>
-          <div>
-            <label for="lead-spend" class="block text-xs font-semibold text-aubergine mb-1">Monthly Ad Spend Managed</label>
-            <select id="lead-spend" name="spend" class="w-full px-3.5 py-2.5 rounded-xl border border-icesilver-card text-sm bg-white focus:outline-none focus:border-aubergine">
-              <option value="under-2l">Under &#8377;2,00,000 / month (or &lt; $2.5k)</option>
-              <option value="2l-10l" selected>&#8377;2,00,000 &ndash; &#8377;10,00,000 / month ($2.5k &ndash; $12k)</option>
-              <option value="10l-50l">&#8377;10,00,000 &ndash; &#8377;50,00,000 / month ($12k &ndash; $60k)</option>
-              <option value="50l-plus">&#8377;50,00,000+ / month ($60k+ Multi-Brand)</option>
-            </select>
-          </div>
-          <p id="form-error" class="hidden text-xs text-red-600 font-medium">Please enter your full name and valid work email.</p>
-          <button type="submit" class="w-full bg-marigold hover:bg-marigold-hover text-aubergine font-bold text-sm py-3 px-5 rounded-full shadow-sm transition cursor-pointer">
-            Confirm Demo Request &rarr;
-          </button>
-        </form>
-      </div>
-      <div id="demo-success-container" class="hidden text-center py-4">
-        <div class="w-12 h-12 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto text-xl font-bold mb-3">&#10003;</div>
-        <h3 class="font-serif text-xl font-bold text-aubergine">Demo Request Received!</h3>
-        <p class="text-xs text-gray-600 mt-2">Thanks! We have sent a calendar invite for your walkthrough.</p>
-        <button type="button" id="reset-modal-btn" class="mt-5 bg-aubergine text-white text-xs font-semibold py-2.5 px-6 rounded-full hover:bg-aubergine-light transition cursor-pointer">Close</button>
-      </div>
-    </div>
-  </div>
-
-  <script>
-    document.addEventListener('DOMContentLoaded', function () {
-      var modal = document.getElementById('demo-modal');
-      var openBtns = document.querySelectorAll('[data-open-demo]');
-      var closeBtn = document.getElementById('close-modal-btn');
-      var resetBtn = document.getElementById('reset-modal-btn');
-      var demoForm = document.getElementById('demo-form');
-      var formContainer = document.getElementById('demo-form-container');
-      var successContainer = document.getElementById('demo-success-container');
-      var formError = document.getElementById('form-error');
-
-      function openModal() { if (modal) modal.classList.remove('hidden'); }
-      function closeModal() {
-        if (!modal) return;
-        modal.classList.add('hidden');
-        if (formError) formError.classList.add('hidden');
-        if (formContainer) formContainer.classList.remove('hidden');
-        if (successContainer) successContainer.classList.add('hidden');
-        if (demoForm) demoForm.reset();
-      }
-
-      openBtns.forEach(function (btn) { btn.addEventListener('click', openModal); });
-      if (closeBtn) closeBtn.addEventListener('click', closeModal);
-      if (resetBtn) resetBtn.addEventListener('click', closeModal);
-      if (modal) { modal.addEventListener('click', function(e) { if (e.target === modal) closeModal(); }); }
-
-      if (demoForm) {
-        demoForm.addEventListener('submit', function (e) {
-          e.preventDefault();
-          var name = document.getElementById('lead-name').value.trim();
-          var email = document.getElementById('lead-email').value.trim();
-          if (!name || !email || email.indexOf('@') === -1) {
-            if (formError) formError.classList.remove('hidden');
-            return;
-          }
-          if (formError) formError.classList.add('hidden');
-          if (formContainer) formContainer.classList.add('hidden');
-          if (successContainer) successContainer.classList.remove('hidden');
-        });
-      }
-    });
-  </script>
+  </div></article>
+<section class="sec sec-alt"><div class="wrap"><div class="cta-band reveal"><h2>See What Your Ad Spend Really Delivers.</h2><p>Bring your ads, leads and sales together in one place.</p><div class="hero-cta"><a class="btn btn-primary btn-lg" href="/app?signup=1" data-cta="band_trial">Start Your Free Trial</a><a class="btn btn-outline-light btn-lg" href="/contact?topic=demo" data-cta="band_demo">Book a Demo</a></div><div class="tag-line">Qlarity — From Data to Decisions.</div></div></div></section>
+</main>
+<footer class="site-foot"><div class="wrap"><div class="foot-top"><div class="foot-brand"><a href="/" aria-label="Qlarity home"><img src="/brand/qlarity-logo-dark.png" alt="Qlarity" width="906" height="326" loading="lazy"></a><div class="tl">Your Business. Your Data. Complete Clarity.</div><p>Unify marketing, sales and business data with intelligent analytics and AI-powered insights.</p></div><div><h4>Platform</h4><ul><li><a href="/platform">Overview</a></li><li><a href="/features">Features</a></li><li><a href="/integrations">Integrations</a></li><li><a href="/pricing">Pricing</a></li></ul></div><div><h4>Solutions</h4><ul><li><a href="/solutions#ceos">CEOs &amp; Business Owners</a></li><li><a href="/solutions#marketing-teams">Marketing Teams</a></li><li><a href="/solutions#performance-marketers">Performance Marketers</a></li><li><a href="/solutions#agencies">Digital Agencies</a></li><li><a href="/solutions#analysts">Business Analysts</a></li></ul></div><div><h4>Resources</h4><ul><li><a href="/blog">Blog</a></li><li><a href="/faq">FAQs</a></li><li><a href="/contact">Contact Us</a></li><li><a href="/contact?topic=demo">Book a Demo</a></li></ul></div><div><h4>Legal</h4><ul><li><a href="/privacy">Privacy Policy</a></li><li><a href="/terms">Terms &amp; Conditions</a></li><li><a href="/privacy#security">Data Protection</a></li></ul></div></div><div class="foot-bot"><span>© 2026 Qlarity. All rights reserved.</span><span class="tag">From Data to Decisions.</span></div></div></footer>
+<script src="/site.js" defer></script>
 </body>
 </html>

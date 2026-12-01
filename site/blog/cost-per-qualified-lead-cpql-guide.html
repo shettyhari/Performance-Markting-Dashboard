@@ -1,0 +1,303 @@
+<!-- Article Hero -->
+  <div class="bg-gradient-to-b from-icesilver-top via-icesilver-canvas to-white pt-12 pb-10 px-4 sm:px-6 border-b border-icesilver-card/60">
+    <div class="max-w-3xl mx-auto">
+      <nav aria-label="Breadcrumb" class="inline-flex items-center gap-2 text-xs font-medium text-gray-500 mb-6">
+        <a href="/" class="hover:text-aubergine">Home</a>
+        <span>&rsaquo;</span>
+        <a href="/blog" class="hover:text-aubergine">Blog</a>
+        <span>&rsaquo;</span>
+        <span class="text-aubergine font-bold" aria-current="page">CPQL Guide</span>
+      </nav>
+
+      <div class="flex items-center gap-3 text-xs font-semibold uppercase tracking-wider text-aubergine/70 mb-3">
+        <span class="bg-marigold text-aubergine font-extrabold px-3 py-1 rounded-full text-[11px]">Core Metric</span>
+        <span>8 min read &bull; Published Nov 22, 2026</span>
+      </div>
+
+      <h1 class="font-serif text-3xl sm:text-5xl font-extrabold text-aubergine leading-tight">
+        Cost Per Qualified Lead (CPQL): The Complete Guide to Stopping Wasted Ad Spend
+      </h1>
+
+      <p class="mt-4 text-base sm:text-lg text-gray-700 leading-relaxed">
+        Why traditional Cost Per Lead (CPL) is a dangerous vanity metric that rewards junk conversions, how to calculate true CPQL, and how to train Meta and Google ad bidding algorithms on real revenue.
+      </p>
+
+      <div class="mt-6 pt-6 border-t border-icesilver-card/80 flex items-center justify-between">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-full bg-aubergine text-marigold font-bold text-sm flex items-center justify-center">HS</div>
+          <div>
+            <div class="text-xs font-bold text-aubergine">Harikrishna Shetty</div>
+            <div class="text-[11px] text-gray-500">Performance Attribution Lead &bull; Qlarity</div>
+          </div>
+        </div>
+        <div class="text-xs text-gray-500">
+          Targeted to: Growth Marketers &amp; Agency Leaders
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Article Body -->
+  <div class="max-w-3xl mx-auto px-4 sm:px-6 py-12 text-[#2A2433] leading-relaxed">
+
+    <!-- Key Takeaways Box -->
+    <div class="bg-icesilver-canvas rounded-2xl p-6 sm:p-8 border border-icesilver-card mb-10">
+      <h2 class="font-serif text-lg font-bold text-aubergine flex items-center gap-2 mb-3">
+        <span class="text-marigold text-xl">&#9733;</span> Executive Summary &amp; Key Takeaways
+      </h2>
+      <ul class="space-y-2 text-sm text-gray-700">
+        <li class="flex items-start gap-2">
+          <span class="text-emerald-700 font-bold">&#10003;</span>
+          <span><strong>The CPL Trap:</strong> Campaigns boasting a ₹250 CPL frequently cost over ₹3,500 per actual qualified buyer because 85% of instant form leads are bot submissions or wrong numbers.</span>
+        </li>
+        <li class="flex items-start gap-2">
+          <span class="text-emerald-700 font-bold">&#10003;</span>
+          <span><strong>The CPQL Formula:</strong> <code>CPQL = Total Campaign Ad Spend / Verified Sales Qualified Leads (SQLs)</code>.</span>
+        </li>
+        <li class="flex items-start gap-2">
+          <span class="text-emerald-700 font-bold">&#10003;</span>
+          <span><strong>Algorithm Feedback:</strong> Sending post-submission qualification milestones back to Meta Conversions API (CAPI) and Google Ads cuts junk submissions by up to 40% in under three weeks.</span>
+        </li>
+        <li class="flex items-start gap-2">
+          <span class="text-emerald-700 font-bold">&#10003;</span>
+          <span><strong>Agency Impact:</strong> Agencies reporting CPQL retain clients 2.4x longer by proving genuine pipeline value instead of empty click counts.</span>
+        </li>
+      </ul>
+    </div>
+
+    <!-- Table of Contents -->
+    <div class="border border-icesilver-card rounded-2xl p-6 mb-12 bg-white">
+      <h3 class="text-xs font-bold text-aubergine uppercase tracking-wider mb-3">Table of Contents</h3>
+      <ol class="space-y-1.5 text-sm font-medium text-aubergine">
+        <li><a href="#cpl-trap" class="hover:underline">1. The Lead Quality Paradox: Why CPL is Lying to You</a></li>
+        <li><a href="#what-is-cpql" class="hover:underline">2. What is Cost Per Qualified Lead (CPQL)?</a></li>
+        <li><a href="#the-formula" class="hover:underline">3. The CPQL Mathematical Formula &amp; Worked Example</a></li>
+        <li><a href="#qualification-stages" class="hover:underline">4. Mapping the 4-Stage Lead Qualification Lifecycle</a></li>
+        <li><a href="#meta-google-training" class="hover:underline">5. Training Meta and Google Ad Algorithms on CPQL</a></li>
+        <li><a href="#qlarity-solution" class="hover:underline">6. How Qlarity Automates Real-Time CPQL Attribution</a></li>
+      </ol>
+    </div>
+
+    <!-- Section 1 -->
+    <section id="cpl-trap" class="mb-12">
+      <h2 class="font-serif text-2xl sm:text-3xl font-bold text-aubergine mb-4">
+        1. The Lead Quality Paradox: Why CPL is Lying to You
+      </h2>
+      <p class="text-base text-gray-700 mb-4 leading-relaxed">
+        If you run performance campaigns on Meta (Facebook/Instagram Ads) or Google Search for Indian businesses, you have likely encountered this painful scenario:
+      </p>
+      <blockquote class="border-l-4 border-marigold pl-4 py-2 my-4 bg-icesilver-canvas/60 rounded-r-xl italic text-gray-800 text-sm">
+        &ldquo;The media buyer reports that Cost Per Lead dropped from ₹800 to ₹250. Everyone celebrates—until the sales team calls the leads and discovers 70% are students, competitor research, invalid phone numbers, or people who claim they never filled out a form.&rdquo;
+      </blockquote>
+      <p class="text-base text-gray-700 mb-4 leading-relaxed">
+        This is the <strong>Lead Quality Paradox</strong>. Ad platform bidding algorithms (like Meta’s Highest Volume or Google’s Maximize Conversions) are programmed to find the cheapest conversion possible within your target audience. Because unqualified users click indiscriminately and auto-fill forms without reading, the algorithm aggressively optimizes toward them.
+      </p>
+      <p class="text-base text-gray-700 leading-relaxed">
+        By measuring only <strong>Cost Per Lead (CPL)</strong>, agencies unintentionally incentivize algorithms to deliver spam.
+      </p>
+    </section>
+
+    <!-- Section 2 -->
+    <section id="what-is-cpql" class="mb-12">
+      <h2 class="font-serif text-2xl sm:text-3xl font-bold text-aubergine mb-4">
+        2. What is Cost Per Qualified Lead (CPQL)?
+      </h2>
+      <p class="text-base text-gray-700 mb-4 leading-relaxed">
+        <strong>Cost Per Qualified Lead (CPQL)</strong> is the total advertising investment required to generate a lead that satisfies your business’s specific qualification criteria.
+      </p>
+      <p class="text-base text-gray-700 mb-4 leading-relaxed">
+        Unlike standard CPL, CPQL discards spam, disposable email addresses, wrong numbers, and out-of-budget prospects. A lead is only counted when verified against minimum qualification standards, such as:
+      </p>
+      <ul class="list-disc pl-6 space-y-2 text-sm text-gray-700 mb-4">
+        <li><strong>Firmographic fit:</strong> Correct industry, minimum company headcount, or geographic location.</li>
+        <li><strong>Commercial intent:</strong> Verified business email domain (not <code>@tempmail.com</code> or personal domains where B2B is required).</li>
+        <li><strong>Budget alignment:</strong> Verified ad spend, annual turnover, or purchase authority.</li>
+        <li><strong>Sales confirmation:</strong> Successful contact established by the sales development representative (SDR) in CRM (e.g., TeleCRM, HubSpot, LeadSquared).</li>
+      </ul>
+    </section>
+
+    <!-- Section 3 -->
+    <section id="the-formula" class="mb-12">
+      <h2 class="font-serif text-2xl sm:text-3xl font-bold text-aubergine mb-4">
+        3. The CPQL Mathematical Formula &amp; Worked Example
+      </h2>
+      <p class="text-base text-gray-700 mb-4 leading-relaxed">
+        The fundamental formula for calculating CPQL is:
+      </p>
+
+      <div class="bg-aubergine text-white p-6 rounded-2xl my-6 text-center shadow-md">
+        <div class="text-xs font-semibold text-marigold uppercase tracking-wider mb-2">Mathematical Definition</div>
+        <div class="font-mono text-xl sm:text-2xl font-bold tracking-wide">
+          CPQL = Total Ad Spend / Verified Qualified Leads
+        </div>
+        <div class="text-xs text-white/70 mt-2">
+          Or alternatively: <code>CPQL = CPL / Lead Qualification Rate (%)</code>
+        </div>
+      </div>
+
+      <h3 class="font-serif text-xl font-bold text-aubergine mt-8 mb-4">The Real-World Agency Comparison</h3>
+      <p class="text-base text-gray-700 mb-4 leading-relaxed">
+        Consider two competing campaigns run by an agency for a B2B SaaS client with a monthly budget of ₹2,00,000 each:
+      </p>
+
+      <div class="overflow-x-auto my-6">
+        <table class="w-full text-left text-xs sm:text-sm border-collapse border border-icesilver-card rounded-xl overflow-hidden">
+          <thead>
+            <tr class="bg-aubergine text-white font-semibold">
+              <th class="p-3 border border-white/20">Metric</th>
+              <th class="p-3 border border-white/20">Campaign A (Meta Instant Forms)</th>
+              <th class="p-3 border border-white/20">Campaign B (Google Search High-Intent)</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-icesilver-card bg-white">
+            <tr>
+              <td class="p-3 font-semibold text-aubergine">Total Ad Spend</td>
+              <td class="p-3">₹2,00,000</td>
+              <td class="p-3">₹2,00,000</td>
+            </tr>
+            <tr class="bg-icesilver-canvas/50">
+              <td class="p-3 font-semibold text-aubergine">Raw Leads Reported</td>
+              <td class="p-3 font-bold text-emerald-700">800 leads</td>
+              <td class="p-3">200 leads</td>
+            </tr>
+            <tr>
+              <td class="p-3 font-semibold text-aubergine">Apparent CPL</td>
+              <td class="p-3 font-bold text-emerald-700">₹250 (Looks amazing!)</td>
+              <td class="p-3">₹1,000 (Looks expensive)</td>
+            </tr>
+            <tr class="bg-icesilver-canvas/50">
+              <td class="p-3 font-semibold text-aubergine">Lead Qualification Rate</td>
+              <td class="p-3 text-red-600 font-bold">10% (80 qualified)</td>
+              <td class="p-3 text-emerald-700 font-bold">65% (130 qualified)</td>
+            </tr>
+            <tr class="bg-amber-50 font-bold">
+              <td class="p-3 text-aubergine">True CPQL</td>
+              <td class="p-3 text-red-600">₹2,500 per qualified lead</td>
+              <td class="p-3 text-emerald-700">₹1,538 per qualified lead</td>
+            </tr>
+            <tr>
+              <td class="p-3 font-semibold text-aubergine">Closed-Won Deals</td>
+              <td class="p-3">4 deals (₹4,00,000 revenue)</td>
+              <td class="p-3 font-bold text-emerald-700">12 deals (₹12,00,000 revenue)</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p class="text-sm text-gray-700 leading-relaxed">
+        If the agency reported on standard CPL, they would scale Campaign A and kill Campaign B. But Campaign B actually produced <strong>3x more revenue</strong> at a <strong>38% lower acquisition cost per real prospect</strong>.
+      </p>
+    </section>
+
+    <!-- Section 4 -->
+    <section id="qualification-stages" class="mb-12">
+      <h2 class="font-serif text-2xl sm:text-3xl font-bold text-aubergine mb-4">
+        4. Mapping the 4-Stage Lead Qualification Lifecycle
+      </h2>
+      <p class="text-base text-gray-700 mb-4 leading-relaxed">
+        To operationalize CPQL, your attribution system must recognize the standard progression of a lead through sales:
+      </p>
+
+      <div class="space-y-4 my-6">
+        <div class="p-5 rounded-2xl border border-icesilver-card bg-white shadow-2xs">
+          <div class="flex items-center gap-2 mb-1">
+            <span class="w-6 h-6 rounded-full bg-aubergine text-white text-xs font-bold flex items-center justify-center">1</span>
+            <h4 class="font-bold text-sm text-aubergine">Raw Inbound Submission (Lead)</h4>
+          </div>
+          <p class="text-xs text-gray-600 pl-8">
+            Form is submitted on landing page or native ad format. Contains unverified contact information.
+          </p>
+        </div>
+
+        <div class="p-5 rounded-2xl border border-icesilver-card bg-white shadow-2xs">
+          <div class="flex items-center gap-2 mb-1">
+            <span class="w-6 h-6 rounded-full bg-aubergine text-white text-xs font-bold flex items-center justify-center">2</span>
+            <h4 class="font-bold text-sm text-aubergine">Marketing Qualified Lead (MQL)</h4>
+          </div>
+          <p class="text-xs text-gray-600 pl-8">
+            Passed automated validation: phone number format is valid, business email passes MX record lookup, company size satisfies criteria.
+          </p>
+        </div>
+
+        <div class="p-5 rounded-2xl border border-icesilver-card bg-white shadow-2xs">
+          <div class="flex items-center gap-2 mb-1">
+            <span class="w-6 h-6 rounded-full bg-marigold text-aubergine text-xs font-bold flex items-center justify-center">3</span>
+            <h4 class="font-bold text-sm text-aubergine">Sales Qualified Lead (SQL) &mdash; <em>The CPQL Standard</em></h4>
+          </div>
+          <p class="text-xs text-gray-600 pl-8">
+            SDR completed discovery call, verified commercial intent, confirmed budget authority, and scheduled a product demonstration.
+          </p>
+        </div>
+
+        <div class="p-5 rounded-2xl border border-icesilver-card bg-white shadow-2xs">
+          <div class="flex items-center gap-2 mb-1">
+            <span class="w-6 h-6 rounded-full bg-emerald-600 text-white text-xs font-bold flex items-center justify-center">4</span>
+            <h4 class="font-bold text-sm text-aubergine">Opportunity / Closed-Won Deal</h4>
+          </div>
+          <p class="text-xs text-gray-600 pl-8">
+            Formal commercial proposal submitted, contract signed, and payment received.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 5 -->
+    <section id="meta-google-training" class="mb-12">
+      <h2 class="font-serif text-2xl sm:text-3xl font-bold text-aubergine mb-4">
+        5. Training Meta and Google Ad Algorithms on CPQL
+      </h2>
+      <p class="text-base text-gray-700 mb-4 leading-relaxed">
+        Calculating CPQL on a retrospective spreadsheet is useful, but the real leverage comes from <strong>closing the feedback loop</strong>.
+      </p>
+      <p class="text-base text-gray-700 mb-4 leading-relaxed">
+        When an SQL status is reached in your CRM, that signal must be pushed back into:
+      </p>
+      <ul class="list-disc pl-6 space-y-2 text-sm text-gray-700 mb-4">
+        <li><strong>Meta Conversions API (CAPI):</strong> Send custom events such as <code>QualifiedLead</code> or offline conversion values with matching hashed customer parameters (email, phone, fbp/fbc).</li>
+        <li><strong>Google Ads Enhanced Conversions for Leads:</strong> Upload offline conversion events matched to the Google Click ID (GCLID) or hashed user data.</li>
+      </ul>
+      <p class="text-base text-gray-700 leading-relaxed">
+        Once ad algorithms receive quality data, switch your bidding strategy from <em>Maximize Conversions</em> to <strong>Target ROAS (tROAS)</strong> or <strong>Value-Based Bidding</strong>. Within 14 to 21 days, ad algorithms stop serving impressions to serial form-clickers and focus exclusively on high-propensity buyers.
+      </p>
+    </section>
+
+    <!-- Section 6: Qlarity Solution CTA -->
+    <section id="qlarity-solution" class="bg-gradient-to-br from-aubergine to-aubergine-dark text-white rounded-3xl p-8 sm:p-10 my-12 shadow-xl">
+      <h2 class="font-serif text-2xl sm:text-3xl font-bold text-white mb-3">
+        Automate Your Agency&rsquo;s CPQL Tracking with Qlarity
+      </h2>
+      <p class="text-sm sm:text-base text-white/80 leading-relaxed mb-6">
+        Stop wrestling with CSV exports, broken UTM tags, and mismatched CRM sheets. Qlarity automatically connects your ad accounts (Meta, Google) with your CRM (TeleCRM, HubSpot) to display live CPQL, ROAS, and AI lead scoring on a unified client dashboard.
+      </p>
+      <div class="flex flex-wrap items-center gap-4">
+        <button
+          type="button"
+          data-open-demo
+          class="bg-marigold hover:bg-marigold-hover text-aubergine font-bold text-sm px-6 py-3 rounded-full transition cursor-pointer"
+        >
+          Book a 1-on-1 Walkthrough &rarr;
+        </button>
+        <a
+          href="/#roi-calculator"
+          class="text-xs font-semibold text-white/90 underline hover:text-marigold transition"
+        >
+          Try the Interactive ROI Calculator
+        </a>
+      </div>
+    </section>
+
+    <!-- Next / Related Articles -->
+    <div class="border-t border-icesilver-card/80 pt-8 mt-12">
+      <h3 class="text-xs font-bold text-aubergine uppercase tracking-wider mb-4">Continue Reading</h3>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <a href="/blog/multi-currency-ad-spend-tracking-agencies" class="p-4 rounded-xl border border-icesilver-card hover:bg-icesilver-canvas transition block">
+          <div class="text-[11px] font-bold text-amber-700 uppercase">Agency Operations</div>
+          <div class="font-bold text-sm text-aubergine mt-1">Multi-Currency Ad Spend Tracking for Indian Agencies &rarr;</div>
+        </a>
+        <a href="/blog/ai-lead-scoring-meta-google-ads" class="p-4 rounded-xl border border-icesilver-card hover:bg-icesilver-canvas transition block">
+          <div class="text-[11px] font-bold text-purple-700 uppercase">AI Automation</div>
+          <div class="font-bold text-sm text-aubergine mt-1">AI Lead Scoring: Train Algorithms on Real Buyers &rarr;</div>
+        </a>
+      </div>
+    </div>
+  </div>

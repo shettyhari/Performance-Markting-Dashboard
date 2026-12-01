@@ -269,7 +269,7 @@ td .small{color:var(--muted);font-size:12px}
   /* ---------- state ---------- */
   var S = { tab: "overview", data: null, vercel: null, q: { orgs: "", users: "", ev: "" }, evLevel: "all", userState: "all", open: {} };
   try { var saved = sessionStorage.getItem("lp-console-tab"); if (saved) S.tab = saved; } catch (e) {}
-  var TABS = [["overview", "Overview"], ["orgs", "Workspaces"], ["users", "Logins"], ["server", "Server & storage"], ["events", "Events"], ["vercel", "Vercel"]];
+  var TABS = [["overview", "Overview"], ["orgs", "Workspaces"], ["users", "Logins"], ["server", "Server & storage"], ["events", "Events"], ["enquiries", "Enquiries"], ["vercel", "Vercel"]];
 
   function toast(msg, err) {
     var t = document.createElement("div"); t.className = "toast" + (err ? " err" : ""); t.setAttribute("role", "status"); t.textContent = msg;
@@ -554,6 +554,16 @@ td .small{color:var(--muted);font-size:12px}
       }).join("") + "</div>" : '<div class="card empty">' + ((d.events || []).length ? "No events match." : "No events yet. Server errors from the site will show up here.") + "</div>");
   }
 
+  /* website contact / book-a-demo form (people contacting the Qlarity team) */
+  function viewEnquiries(d) {
+    var list = d.enquiries || [];
+    return '<div class="section-t" style="margin-top:0"><h2>Enquiries</h2><span class="sub" style="color:var(--muted)">From the website contact and book-a-demo form (newest 200). Set CONTACT_EMAIL in Vercel to get each one by email.</span></div>' +
+      (list.length ? '<div class="tw"><table><thead><tr><th>Who</th><th>Looking for</th><th>Message</th><th>When</th></tr></thead><tbody>' + list.map(function (x) {
+        return '<tr><td><div class="main">' + esc(x.name) + " · " + esc(x.company) + '</div><div class="small"><a href="mailto:' + esc(x.email) + '">' + esc(x.email) + "</a> · " + esc(x.role) + "</div></td><td>" + esc(x.goal) +
+          '</td><td><div class="small" style="white-space:pre-wrap;max-width:420px">' + esc(x.message || "") + "</div></td><td>" + esc(when(x.at)) + (x.emailed ? "" : '<div class="small">not emailed</div>') + "</td></tr>";
+      }).join("") + "</tbody></table></div>" : '<div class="card empty">No enquiries yet. Messages from the website contact form show up here.</div>');
+  }
+
   function viewVercel() {
     var v = S.vercel;
     if (!S.data.vercel) return '<div class="card"><h2>Vercel</h2><p style="color:var(--muted)">Not connected. To see deployments here, add these in Vercel › Settings › Environment Variables (Production) and redeploy:</p><dl class="kv" style="max-width:560px"><dt><code>VERCEL_TOKEN</code></dt><dd style="text-align:left">a read-only token (Vercel › Account Settings › Tokens)</dd><dt><code>VERCEL_PROJECT_ID</code></dt><dd style="text-align:left">Project › Settings › General › Project ID</dd><dt><code>VERCEL_TEAM_ID</code></dt><dd style="text-align:left">only if the project is in a team</dd></dl><p style="color:var(--muted);margin-bottom:0">Function errors are already in Events, without a token.</p></div>';
@@ -567,13 +577,13 @@ td .small{color:var(--muted);font-size:12px}
   }
 
   function renderBody() {
-    var d = S.data, v = { overview: viewOverview, orgs: viewOrgs, users: viewUsers, server: viewServer, events: viewEvents, vercel: viewVercel }[S.tab] || viewOverview;
+    var d = S.data, v = { overview: viewOverview, orgs: viewOrgs, users: viewUsers, server: viewServer, events: viewEvents, enquiries: viewEnquiries, vercel: viewVercel }[S.tab] || viewOverview;
     $("#main").innerHTML = v(d); drawCharts();
   }
   function render() {
     var d = S.data; if (!d) return;
     setupCharts(d.series); var t = totals(d);
-    var cnt = { orgs: t.orgs, users: t.users, events: t.errors24 || null, overview: (d.issues || []).filter(function (i) { return i.level !== "info"; }).length || null };
+    var cnt = { orgs: t.orgs, users: t.users, events: t.errors24 || null, enquiries: (d.enquiries || []).length || null, overview: (d.issues || []).filter(function (i) { return i.level !== "info"; }).length || null };
     $("#tabs").innerHTML = TABS.map(function (x) { return '<button class="tab" role="tab" type="button" data-tab="' + x[0] + '" aria-selected="' + (S.tab === x[0]) + '">' + x[1] + (cnt[x[0]] ? '<span class="cnt">' + n(cnt[x[0]]) + "</span>" : "") + "</button>"; }).join("");
     $("#updated").textContent = "Updated " + ago(d.at);
     renderBody();

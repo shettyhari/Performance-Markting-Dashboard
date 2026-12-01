@@ -57,14 +57,15 @@ const ops = {
 
   async overview() {
     const since = new Date(Date.now() - 24 * HOUR).toISOString();
-    const [orgs, users, db, latest, series, events] = await Promise.all([
+    const [orgs, users, db, latest, series, events, enquiries] = await Promise.all([
       rpc("platform_orgs"), rpc("platform_users"), rpc("platform_db"),
       D.raw("platform_health?select=taken_at,data&order=taken_at.desc&limit=1"),
       D.raw("platform_health?select=taken_at,disk:data->disk,memory:data->memory,load:data->load&taken_at=gte." + since + "&order=taken_at.asc&limit=400"),
       D.raw("platform_events?select=id,at,source,level,area,message,org_id,detail&order=at.desc&limit=300"),
+      D.raw("platform_enquiries?select=id,at,name,email,company,role,goal,message,page,emailed&order=at.desc&limit=200").catch(() => []),   // website contact form
     ]);
     const h = (latest || [])[0] || null;
-    return [200, { at: new Date().toISOString(), orgs: orgs || [], users: users || [], db: db || {}, health: h, series: series || [], events: events || [],
+    return [200, { at: new Date().toISOString(), orgs: orgs || [], users: users || [], db: db || {}, health: h, series: series || [], events: events || [], enquiries: enquiries || [],
       issues: issuesOf(h, events, orgs), vercel: !!process.env.VERCEL_TOKEN }];
   },
 

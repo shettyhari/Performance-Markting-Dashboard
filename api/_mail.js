@@ -33,4 +33,11 @@ async function sendLink(to, subject, intro, label, url, outro) {
   await mailer()({ from: process.env.MAIL_FROM, to, subject, text, html });
 }
 
-module.exports = { configured, sendLink, setSender: (fn) => { sender = fn; } };
+/* a plain notification (website enquiries to the Qlarity team); replyTo lets the team answer the sender directly */
+async function sendText(to, subject, text, replyTo) {
+  if (!configured()) throw new Error("Email isn't set up on this site yet (SMTP_HOST and MAIL_FROM).");
+  const html = '<div style="font:15px/1.6 -apple-system,Segoe UI,Roboto,sans-serif;color:#182238;max-width:600px;white-space:pre-wrap">' + esc(text) + "</div>";
+  await mailer()(Object.assign({ from: process.env.MAIL_FROM, to, subject, text, html }, replyTo ? { replyTo } : {}));
+}
+
+module.exports = { configured, sendLink, sendText, setSender: (fn) => { sender = fn; } };

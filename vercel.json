@@ -37,20 +37,36 @@
       "destination": "/app.html"
     },
     {
+      "source": "/faq",
+      "destination": "/faq.html"
+    },
+    {
+      "source": "/resources",
+      "destination": "/resources.html"
+    },
+    {
+      "source": "/contact",
+      "destination": "/contact.html"
+    },
+    {
+      "source": "/about",
+      "destination": "/about.html"
+    },
+    {
+      "source": "/solutions",
+      "destination": "/solutions.html"
+    },
+    {
+      "source": "/platform",
+      "destination": "/platform.html"
+    },
+    {
       "source": "/features",
       "destination": "/features.html"
     },
     {
-      "source": "/how-it-works",
-      "destination": "/how-it-works.html"
-    },
-    {
       "source": "/integrations",
       "destination": "/integrations.html"
-    },
-    {
-      "source": "/roi-calculator",
-      "destination": "/roi-calculator.html"
     },
     {
       "source": "/pricing",
@@ -95,6 +111,23 @@
     {
       "source": "/admin",
       "destination": "/admin.html"
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/how-it-works",
+      "destination": "/#how-it-works",
+      "permanent": true
+    },
+    {
+      "source": "/roi-calculator",
+      "destination": "/pricing",
+      "permanent": true
+    },
+    {
+      "source": "/index.html",
+      "destination": "/",
+      "permanent": true
     }
   ]
 }

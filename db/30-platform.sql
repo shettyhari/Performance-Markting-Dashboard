@@ -133,4 +133,42 @@ revoke all on function public.platform_orgs(), public.platform_users(), public.p
 grant execute on function public.platform_orgs(), public.platform_users(), public.platform_db(), public.platform_set_org_active(uuid, boolean),
   public.platform_delete_org(uuid, text), public.platform_user_action(uuid, text), public.platform_prune() to service_role;
 
+-- enquiries from the website's contact / book-a-demo form (api/auth.js op=enquiry), listed in the console.
+-- These are people contacting the Qlarity team, not any workspace's leads. service_role only.
+create table if not exists public.platform_enquiries (
+  id         bigint generated always as identity primary key,
+  at         timestamptz not null default now(),
+  name       text not null check (length(name) between 1 and 200),
+  email      text not null check (length(email) between 3 and 200),
+  company    text not null default '' check (length(company) <= 200),
+  role       text not null default '' check (length(role) <= 100),
+  goal       text not null default '' check (length(goal) <= 100),
+  message    text not null default '' check (length(message) <= 3000),
+  page       text not null default '' check (length(page) <= 300),
+  ip_hash    text not null default '',
+  emailed    boolean not null default false,
+  handled_at timestamptz
+);
+create index if not exists platform_enquiries_at on public.platform_enquiries (at desc);
+alter table public.platform_enquiries enable row level security;
+revoke all on public.platform_enquiries from public, anon, authenticated;
+grant select, update on public.platform_enquiries to service_role;
+
+-- save one enquiry; at most 5 an hour from the same email or the same network
+create or replace function public.platform_add_enquiry(p jsonb) returns bigint
+language plpgsql security definer set search_path = '' as $$
+declare v bigint; e text := lower(btrim(coalesce(p->>'email', ''))); ip text := coalesce(p->>'ip_hash', '');
+begin
+  if (select count(*) from public.platform_enquiries where at > now() - interval '1 hour' and (email = e or (ip <> '' and ip_hash = ip))) >= 5 then
+    raise exception 'Too many enquiries. Please try again later.';
+  end if;
+  insert into public.platform_enquiries (name, email, company, role, goal, message, page, ip_hash)
+    values (left(btrim(coalesce(p->>'name', '')), 200), left(e, 200), left(btrim(coalesce(p->>'company', '')), 200), left(btrim(coalesce(p->>'role', '')), 100),
+            left(btrim(coalesce(p->>'goal', '')), 100), left(btrim(coalesce(p->>'message', '')), 3000), left(btrim(coalesce(p->>'page', '')), 300), left(ip, 64))
+    returning id into v;
+  return v;
+end $$;
+revoke all on function public.platform_add_enquiry(jsonb) from public, anon, authenticated;
+grant execute on function public.platform_add_enquiry(jsonb) to service_role;
+
 select 'platform admin ready';

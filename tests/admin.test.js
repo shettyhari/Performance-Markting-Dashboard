@@ -42,6 +42,11 @@ async function postgrest(url, opt) {
       return reply((await run("select " + cols + " from public.platform_health order by taken_at desc limit " + lim)).rows, 200);
     }
     if (table === "platform_events") return reply((await run("select * from public.platform_events order by at desc limit " + lim)).rows, 200);
+    if (table === "platform_enquiries" && opt.method === "PATCH") {
+      await run("update public.platform_enquiries set emailed = ($1::jsonb->>'emailed')::boolean where id = $2", [opt.body, Number((rest.match(/id=eq\.(\d+)/) || [])[1])]);
+      return reply(undefined, 204);
+    }
+    if (table === "platform_enquiries") return reply((await run("select * from public.platform_enquiries order by at desc limit " + lim)).rows, 200);
     return reply({ message: "not imitated: " + table }, 404);
   } catch (e) { return reply({ message: e.message }, 400); }
 }
@@ -95,7 +100,7 @@ test("only confirmed logins listed in SUPER_ADMIN_EMAILS get in", async () => {
 
 test("no login or workspace can call the platform functions or read the platform tables", async () => {
   for (const q of ["select * from public.platform_orgs()", "select * from public.platform_users()", "select public.platform_db()", "select * from public.platform_events", "select * from public.platform_health",
-    "select public.platform_set_org_active('" + B + "', false)", "select public.platform_delete_org('" + B + "', 'Beta Ltd')", "select public.platform_user_action('" + bob.id + "', 'disable')"])
+    "select public.platform_set_org_active('" + B + "', false)", "select public.platform_delete_org('" + B + "', 'Beta Ltd')", "select public.platform_user_action('" + bob.id + "', 'disable')", "select * from public.platform_enquiries", "select public.platform_add_enquiry('{\"name\":\"x\",\"email\":\"x@y.zz\"}')"])
     await assert.rejects(asUser(ann.token, A, q), /permission denied/, q);
 });
 
@@ -165,6 +170,27 @@ test("error log: a 5xx answer or an uncaught error from an endpoint is written t
   const rows = (await db.query("select area, message, detail from public.platform_events where source = 'vercel' order by id")).rows;
   assert.deepStrictEqual(rows.map((x) => x.area), ["demo", "boom"]);
   assert.ok(/token expired/.test(rows[0].message) && rows[0].detail.status === 502 && rows[0].detail.op === "sync");
+});
+
+test("website enquiry: checked, saved, emailed to CONTACT_EMAIL; bots ignored; 5 an hour; listed in the console", async () => {
+  process.env.CONTACT_EMAIL = "sales@qlarity.example";
+  const e = { name: "Priya Rao", email: "Priya@Acme.example", company: "Acme Realty", role: "Marketing Head / Manager", goal: "Book a demo", message: "Two brands,\r\nthree ad accounts.", page: "/contact?topic=demo" };
+  mails = [];
+  const r = await auth("enquiry", e);
+  assert.strictEqual(r.status, 200); assert.ok(r.body.ok);
+  assert.strictEqual(mails.length, 1); assert.strictEqual(mails[0].to, "sales@qlarity.example"); assert.strictEqual(mails[0].replyTo, "priya@acme.example");
+  assert.ok(/Priya Rao · Acme Realty \(Book a demo\)/.test(mails[0].subject) && /Two brands,\nthree ad accounts\./.test(mails[0].text), mails[0].text);
+  for (const [bad, want] of [[{ name: "" }, /full name/], [{ email: "not-an-email" }, /valid work email/], [{ company: "" }, /company/], [{ role: "" }, /role/], [{ goal: "" }, /achieve/]]) {
+    const x = await auth("enquiry", Object.assign({}, e, bad)); assert.strictEqual(x.status, 400); assert.ok(want.test(x.body.error), x.body.error);
+  }
+  mails = [];
+  assert.strictEqual((await auth("enquiry", Object.assign({}, e, { website: "http://spam.example" }))).status, 200, "a bot gets ok…");
+  assert.strictEqual(mails.length, 0, "…but nothing is sent");
+  for (let i = 0; i < 4; i++) assert.strictEqual((await auth("enquiry", e)).status, 200);
+  const sixth = await auth("enquiry", e); assert.strictEqual(sixth.status, 429); assert.ok(/Too many enquiries/.test(sixth.body.error));
+  const o = await admin("overview", boss.token);
+  assert.strictEqual(o.body.enquiries.length, 5); assert.ok(o.body.enquiries.every((x) => x.emailed && x.email === "priya@acme.example" && x.company === "Acme Realty"));
+  delete process.env.CONTACT_EMAIL;
 });
 
 test("issues: stale snapshot, failed S3 copy, old backup, expiring certificate", () => {

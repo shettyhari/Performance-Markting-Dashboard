@@ -10,6 +10,9 @@
 //   me                                 → the signed-in person (Authorization: Bearer <token>)
 //   profile { name }                   → saves the profile name
 //   password { password }              → new password (not the current one); ends every other session and returns a fresh token
+//   enquiry { name, email, company, role, goal, message, page } → website contact / book-a-demo form, no sign-in: saved to
+//                                        platform_enquiries (db/30-platform.sql, shown in the console) and emailed to CONTACT_EMAIL
+//                                        (else SUPER_ADMIN_EMAILS). A filled hidden `website` field means a bot: answered ok, nothing kept.
 // Sessions are HS256 JWTs signed with JWT_SECRET (the secret PostgREST checks): role authenticated, sub, email, tv (token version).
 const crypto = require("crypto");
 const D = require("./_db");
@@ -128,6 +131,39 @@ const ops = {
     const tv = await rpc("auth_user_update", { p_id: u.id, p_hash: await hashPassword(b.password) });
     return [200, session(Object.assign({}, await userBy({ p_id: u.id }), { token_version: tv }))];
   },
+};
+
+/* ---------- website enquiries (contact / book a demo) ---------- */
+const ENQ = { name: 200, email: 200, company: 200, role: 100, goal: 100, message: 3000, page: 300 };
+ops.enquiry = async function (req, b) {
+  if (String(b.website || "").trim()) return [200, { ok: true }];   // honeypot
+  const f = {};
+  Object.keys(ENQ).forEach((k) => { f[k] = String(b[k] == null ? "" : b[k]).replace(/\r\n?/g, "\n").trim().slice(0, ENQ[k]); });
+  f.email = cleanEmail(f.email);
+  if (f.name.length < 2) return [400, { error: "Please enter your full name." }];
+  if (!EMAIL_RE.test(f.email)) return [400, { error: "Please enter a valid work email." }];
+  if (f.company.length < 2) return [400, { error: "Please enter your company name." }];
+  if (!f.role) return [400, { error: "Please choose your role." }];
+  if (!f.goal) return [400, { error: "Please choose what you'd like to achieve." }];
+  const ip = String((req.headers && req.headers["x-forwarded-for"]) || "").split(",")[0].trim();
+  f.ip_hash = ip ? crypto.createHmac("sha256", process.env.JWT_SECRET || "qlarity").update(ip).digest("hex").slice(0, 32) : "";
+  let id = null, saveErr = null, emailed = false;
+  try { id = await rpc("platform_add_enquiry", { p: f }); }
+  catch (e) {
+    if (/Too many enquiries/.test(String(e && e.message))) return [429, { error: "Too many enquiries from you in the last hour. Please try again later." }];
+    saveErr = e; console.error("enquiry not saved: " + (e && e.message));
+  }
+  const to = String(process.env.CONTACT_EMAIL || process.env.SUPER_ADMIN_EMAILS || "").trim();
+  if (to && M.configured()) {
+    try {
+      await M.sendText(to, "New enquiry: " + f.name + " · " + f.company + " (" + f.goal + ")",
+        ["Name: " + f.name, "Email: " + f.email, "Company: " + f.company, "Role: " + f.role, "Looking for: " + f.goal, "Page: " + (f.page || "/contact"), "", f.message || "(no message)"].join("\n"), f.email);
+      emailed = true;
+      if (id) await D.raw("platform_enquiries?id=eq." + Number(id), { method: "PATCH", headers: { prefer: "return=minimal" }, body: JSON.stringify({ emailed: true }) }).catch(() => {});
+    } catch (e) { console.error("enquiry email not sent: " + (e && e.message)); }
+  }
+  if (!id && !emailed) throw saveErr || new Error("Enquiry could not be saved");
+  return [200, { ok: true }];
 };
 
 module.exports = D.logged("auth", async function handler(req, res) {
