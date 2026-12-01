@@ -116,7 +116,7 @@ function head(p) {
     '<meta name="description" content="' + esc(p.description) + '">\n' +
     '<link rel="canonical" href="' + url + '">\n' +
     '<meta name="robots" content="' + (p.noindex ? "noindex, follow" : "index, follow, max-image-preview:large") + '">\n' +
-    '<meta name="theme-color" content="#101D35">\n' +
+    '<meta name="theme-color" content="#14213D">\n' +
     '<meta property="og:type" content="' + (p.ogType || "website") + '">\n<meta property="og:site_name" content="Qlarity">\n' +
     '<meta property="og:title" content="' + esc(p.ogTitle || p.title) + '">\n<meta property="og:description" content="' + esc(p.description) + '">\n' +
     '<meta property="og:url" content="' + url + '">\n<meta property="og:image" content="' + img + '">\n<meta property="og:image:width" content="1200">\n<meta property="og:image:height" content="630">\n' +
@@ -124,7 +124,7 @@ function head(p) {
     '<meta name="twitter:card" content="summary_large_image">\n<meta name="twitter:title" content="' + esc(p.ogTitle || p.title) + '">\n<meta name="twitter:description" content="' + esc(p.description) + '">\n<meta name="twitter:image" content="' + img + '">\n' +
     '<link rel="icon" href="/favicon.ico" sizes="any">\n<link rel="icon" type="image/png" sizes="192x192" href="/brand/qlarity-icon-192.png">\n<link rel="apple-touch-icon" sizes="180x180" href="/brand/qlarity-icon-180.png">\n<link rel="manifest" href="/site.webmanifest">\n' +
     '<link rel="preconnect" href="https://fonts.googleapis.com">\n<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>\n' +
-    '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;display=swap">\n' +
+    '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=Playfair+Display:wght@700;800&amp;display=swap">\n' +
     '<link rel="stylesheet" href="/site.css">\n' +
     (p.extraHead || "") +
     '<script type="application/ld+json">' + JSON.stringify(ld.length === 1 ? ld[0] : ld) + "</script>\n" +

@@ -58,11 +58,11 @@ PAGES.forEach((p) => {
   out.push(write(p.file, L.page(p)));
 });
 
-/* the posts' own Tailwind classes, mapped to the new palette; preflight off so the site styles stay in charge */
+/* the posts' own Tailwind classes with their original palette and fonts; preflight off so the site styles stay in charge */
 const TW = '<script src="https://cdn.tailwindcss.com"></script>\n<script>tailwind.config={corePlugins:{preflight:false},theme:{extend:{colors:{' +
-  "linen:{DEFAULT:'#F5F7FC',canvas:'#F5F7FC',top:'#EEF2FA',card:'#E3E8F2',soft:'#F9FAFD'},navy:{DEFAULT:'#101D35',dark:'#0B1426',light:'#18284A',soft:'#EAF0FF'}," +
-  "amber:{DEFAULT:'#356BFF',hover:'#2453D9',light:'#EAF0FF'},aubergine:{DEFAULT:'#101D35',dark:'#0B1426',light:'#18284A'},marigold:{DEFAULT:'#C9D8FF',hover:'#B3C8FF'}," +
-  "icesilver:{canvas:'#F5F7FC',top:'#EEF2FA',card:'#E3E8F2'}},fontFamily:{serif:['Inter','system-ui','sans-serif'],sans:['Inter','system-ui','sans-serif']}}}};</script>\n";
+  "linen:{DEFAULT:'#F1ECE3',canvas:'#F1ECE3',top:'#E8E1D5',card:'#DFD7C7',soft:'#F8F5F0'},navy:{DEFAULT:'#14213D',dark:'#0C1527',light:'#1F3158',soft:'#E8EBF2'}," +
+  "amber:{DEFAULT:'#FFB020',hover:'#E59A12',light:'#FFF4E0'},aubergine:{DEFAULT:'#14213D',dark:'#0C1527',light:'#1F3158'},marigold:{DEFAULT:'#FFB020',hover:'#E59A12'}," +
+  "icesilver:{canvas:'#F1ECE3',top:'#E8E1D5',card:'#DFD7C7'}},fontFamily:{serif:['\"Playfair Display\"','Georgia','serif'],sans:['Inter','system-ui','sans-serif']}}}};</script>\n";
 fs.mkdirSync(path.join(ROOT, "blog"), { recursive: true });
 posts.forEach((p) => {
   const url = "/blog/" + p.slug;

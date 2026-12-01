@@ -30,11 +30,11 @@ function lineChart(a, b, labels) {
   const pts = (s) => s.map((v, i) => x(i).toFixed(1) + "," + y(v).toFixed(1)).join(" ");
   const grid = [0.25, 0.5, 0.75, 1].map((f) => '<line x1="' + P + '" x2="' + (W - P) + '" y1="' + y(max * f / 1.12).toFixed(1) + '" y2="' + y(max * f / 1.12).toFixed(1) + '" stroke="#EEF1F7"/>').join("");
   const area = "M" + x(0) + "," + (H - 22) + " L" + pts(a).replace(/ /g, " L") + " L" + x(a.length - 1) + "," + (H - 22) + " Z";
-  return '<svg class="chart" viewBox="0 0 ' + W + " " + H + '"><defs><linearGradient id="ga" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#356BFF" stop-opacity=".22"/><stop offset="1" stop-color="#356BFF" stop-opacity="0"/></linearGradient></defs>' +
+  return '<svg class="chart" viewBox="0 0 ' + W + " " + H + '"><defs><linearGradient id="ga" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#14213D" stop-opacity=".22"/><stop offset="1" stop-color="#14213D" stop-opacity="0"/></linearGradient></defs>' +
     grid + '<path d="' + area + '" fill="url(#ga)"/>' +
-    '<polyline points="' + pts(a) + '" fill="none" stroke="#356BFF" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>' +
-    '<polyline points="' + pts(b) + '" fill="none" stroke="#8065F5" stroke-width="2.2" stroke-dasharray="5 4" stroke-linejoin="round" stroke-linecap="round"/>' +
-    a.map((v, i) => '<circle cx="' + x(i).toFixed(1) + '" cy="' + y(v).toFixed(1) + '" r="3" fill="#fff" stroke="#356BFF" stroke-width="2"/>').join("") +
+    '<polyline points="' + pts(a) + '" fill="none" stroke="#14213D" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>' +
+    '<polyline points="' + pts(b) + '" fill="none" stroke="#FFB020" stroke-width="2.2" stroke-dasharray="5 4" stroke-linejoin="round" stroke-linecap="round"/>' +
+    a.map((v, i) => '<circle cx="' + x(i).toFixed(1) + '" cy="' + y(v).toFixed(1) + '" r="3" fill="#fff" stroke="#14213D" stroke-width="2"/>').join("") +
     labels.map((l, i) => '<text x="' + x(i).toFixed(1) + '" y="' + (H - 4) + '" text-anchor="middle" font-size="10" fill="#94A3B8" font-family="Inter,sans-serif">' + l + "</text>").join("") + "</svg>";
 }
 
@@ -58,13 +58,13 @@ function executive() {
     '<div class="app-head"><h4>Overview · All brands</h4><span class="chip">1 – 30 Nov 2026</span><span class="chip">vs previous month</span></div>' +
     '<div class="m-kpis">' + kpi("Est. revenue", "₹31.4L", "▲ 11.7%") + kpi("Marketing spend", "₹8.40L", "▲ 5.0%") + kpi("Total leads", "2,940", "▲ 8.1%") + kpi("Qualified leads", "812", "▲ 13.2%") +
     kpi("CPL", "₹286", "▼ 2.9%", "up") + kpi("CPQL", "₹1,034", "▼ 7.2%", "up") + kpi("ROAS (est.)", "3.74×", "▲ 6.5%") + kpi("Lead → sale", "3.3%", "▲ 0.4 pt") + "</div>" +
-    '<div class="m-row"><div class="m-card"><h5>Revenue vs spend (₹ lakh)<span class="lg"><span><i style="background:#356BFF"></i>Est. revenue</span><span><i style="background:#8065F5"></i>Spend</span></span></h5>' +
+    '<div class="m-row"><div class="m-card"><h5>Revenue vs spend (₹ lakh)<span class="lg"><span><i style="background:#14213D"></i>Est. revenue</span><span><i style="background:#FFB020"></i>Spend</span></span></h5>' +
     lineChart([18.2, 21.0, 22.4, 25.8, 28.1, 31.4], [6.1, 6.6, 7.0, 7.5, 8.0, 8.4], MONTHS) + "</div>" +
     '<div class="m-card"><h5>Channel performance</h5>' +
     '<table class="m-table"><thead><tr><th>Channel</th><th class="r">Spend</th><th class="r">QL</th><th class="r">CPQL</th></tr></thead><tbody>' +
     '<tr><td>Meta Ads</td><td class="r">₹5.10L</td><td class="r">520</td><td class="r">₹981</td></tr>' +
     '<tr><td>Google Ads</td><td class="r">₹3.30L</td><td class="r">292</td><td class="r">₹1,130</td></tr></tbody></table>' +
-    '<div class="hbar"><span>Meta Ads</span><i style="width:100%"></i><em>2,050</em></div><div class="hbar"><span>Google Ads</span><i style="width:43%;background:#8065F5"></i><em>890</em></div>' +
+    '<div class="hbar"><span>Meta Ads</span><i style="width:100%"></i><em>2,050</em></div><div class="hbar"><span>Google Ads</span><i style="width:43%;background:#FFB020"></i><em>890</em></div>' +
     '<div class="tiny muted" style="margin-top:6px">Leads by channel</div></div></div>',
     { active: "overview", label: "Executive overview dashboard with illustrative data: revenue, spend, leads, qualified leads, CPL, CPQL, ROAS and channel performance" });
 }
@@ -123,9 +123,9 @@ function brands(compact) {
     '<div class="m-card" style="overflow-x:auto"><table class="m-table"><thead><tr><th>Brand</th><th class="r">Spend</th><th class="r">Leads</th><th class="r">QL</th><th class="r">CPQL</th><th class="r">Est. revenue</th><th class="r">ROAS</th></tr></thead><tbody>' +
     B.map((b) => "<tr><td>" + b[0] + "</td>" + b.slice(1).map((v) => '<td class="r">' + v + "</td>").join("") + "</tr>").join("") +
     '<tr><td>Total (sum of brands)</td><td class="r"><b>₹8.40L</b></td><td class="r"><b>2,940</b></td><td class="r"><b>812</b></td><td class="r"><b>₹1,034</b></td><td class="r"><b>₹31.4L</b></td><td class="r"><b>3.74×</b></td></tr></tbody></table></div>' +
-    '<div class="m-row"><div class="m-card"><h5>Spend vs est. revenue by brand (₹ lakh)<span class="lg"><span><i style="background:#356BFF"></i>Revenue</span><span><i style="background:#8065F5"></i>Spend</span></span></h5>' +
-    barChart([{ c: "#356BFF", v: [14.35, 9.24, 7.81] }, { c: "#8065F5", v: [3.4, 2.6, 2.4] }], ["Brand A", "Brand B", "Brand C"]) + "</div>" +
-    '<div class="m-card"><h5>Qualified leads share</h5><div class="hbar"><span>Brand A</span><i style="width:100%"></i><em>43%</em></div><div class="hbar"><span>Brand B</span><i style="width:76%;background:#8065F5"></i><em>33%</em></div><div class="hbar"><span>Brand C</span><i style="width:55%;background:#94A3B8"></i><em>24%</em></div></div></div>',
+    '<div class="m-row"><div class="m-card"><h5>Spend vs est. revenue by brand (₹ lakh)<span class="lg"><span><i style="background:#14213D"></i>Revenue</span><span><i style="background:#FFB020"></i>Spend</span></span></h5>' +
+    barChart([{ c: "#14213D", v: [14.35, 9.24, 7.81] }, { c: "#FFB020", v: [3.4, 2.6, 2.4] }], ["Brand A", "Brand B", "Brand C"]) + "</div>" +
+    '<div class="m-card"><h5>Qualified leads share</h5><div class="hbar"><span>Brand A</span><i style="width:100%"></i><em>43%</em></div><div class="hbar"><span>Brand B</span><i style="width:76%;background:#FFB020"></i><em>33%</em></div><div class="hbar"><span>Brand C</span><i style="width:55%;background:#94A3B8"></i><em>24%</em></div></div></div>',
     { active: "brands", compact, label: "Multi-brand dashboard with illustrative data: spend, leads, qualified leads, CPQL, estimated revenue and ROAS per brand" });
 }
 
@@ -133,7 +133,7 @@ function brands(compact) {
 function spark(vals, color) {
   const W = 120, H = 34, max = Math.max.apply(null, vals), min = Math.min.apply(null, vals);
   const pts = vals.map((v, i) => ((i * W) / (vals.length - 1)).toFixed(1) + "," + (H - 4 - ((v - min) / (max - min || 1)) * (H - 8)).toFixed(1)).join(" ");
-  return '<svg class="spark" viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="none" aria-hidden="true"><polyline points="' + pts + '" fill="none" stroke="' + (color || "#356BFF") + '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>';
+  return '<svg class="spark" viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="none" aria-hidden="true"><polyline points="' + pts + '" fill="none" stroke="' + (color || "#14213D") + '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>';
 }
 
 module.exports = { executive, marketing, leads, ai, brands, spark, ILL };

@@ -44,12 +44,12 @@ const intCard = (it) => '<article class="int' + (it[2] === "soon" ? " dim" : "")
 function home() {
   const kpis = [
     ["Total revenue", "₹31.4L", "Estimated from your deal values", [18, 21, 22, 26, 28, 31]],
-    ["Marketing spend", "₹8.40L", "Meta + Google", [6.1, 6.6, 7, 7.5, 8, 8.4], "#8065F5"],
+    ["Marketing spend", "₹8.40L", "Meta + Google", [6.1, 6.6, 7, 7.5, 8, 8.4], "#FFB020"],
     ["Total leads", "2,940", "From your CRM", [2100, 2300, 2450, 2600, 2720, 2940]],
     ["Qualified leads", "812", "Your qualified statuses", [540, 590, 640, 690, 717, 812]],
-    ["Cost per lead", "₹286", "Spend ÷ leads", [290, 287, 286, 288, 294, 286], "#8065F5"],
-    ["Cost per qualified lead", "₹1,034", "Spend ÷ qualified leads", [1130, 1119, 1094, 1087, 1116, 1034], "#8065F5"],
-    ["Customer acquisition cost", "₹8,750", "Spend ÷ sales", [9600, 9400, 9200, 9050, 9100, 8750], "#8065F5"],
+    ["Cost per lead", "₹286", "Spend ÷ leads", [290, 287, 286, 288, 294, 286], "#FFB020"],
+    ["Cost per qualified lead", "₹1,034", "Spend ÷ qualified leads", [1130, 1119, 1094, 1087, 1116, 1034], "#FFB020"],
+    ["Customer acquisition cost", "₹8,750", "Spend ÷ sales", [9600, 9400, 9200, 9050, 9100, 8750], "#FFB020"],
     ["Return on ad spend", "3.74×", "Est. revenue ÷ spend", [2.98, 3.18, 3.2, 3.44, 3.51, 3.74]],
     ["Conversion rate", "3.3%", "Leads that became sales", [2.6, 2.7, 2.8, 3.0, 2.9, 3.3]],
     ["Marketing ROI", "274%", "(Est. revenue − spend) ÷ spend", [198, 218, 220, 244, 251, 274]],
@@ -109,7 +109,7 @@ function home() {
 
     '<section class="sec" id="who"><div class="wrap">' + secHead("Who it's for", "Built for Every Decision-Maker.", "One platform, with the view each role needs.") +
     '<div class="grid g3">' + personas.map((p) => '<article class="card persona reveal">' + iconBox(p[0], p[1]) + "<h3>" + p[2] + "</h3><p>" + p[3] + '</p><a class="link-arrow small" href="/solutions#' + p[4] + '">See how</a></article>').join("") +
-    '<article class="card reveal" style="background:var(--navy);border-color:var(--navy)"><span class="icon grad">' + icon("arrow") + '</span><h3 style="color:#fff">Not sure where to start?</h3><p style="color:#A9B6CC">Tell us about your business and we\'ll show you the views that matter to you.</p><a class="link-arrow small" style="color:#9DB7FF" href="/contact?topic=demo">Book a demo</a></article>' +
+    '<article class="card reveal" style="background:var(--navy);border-color:var(--navy)"><span class="icon grad">' + icon("arrow") + '</span><h3 style="color:#fff">Not sure where to start?</h3><p style="color:#A9B6CC">Tell us about your business and we\'ll show you the views that matter to you.</p><a class="link-arrow small" style="color:#FFB020" href="/contact?topic=demo">Book a demo</a></article>' +
     "</div></div></section>",
 
     '<section class="sec sec-alt" id="integrations"><div class="wrap">' + secHead("Integrations", "Your Data. Your Platforms. One Connected View.", "Bring your business data together from the platforms you already use.") +
