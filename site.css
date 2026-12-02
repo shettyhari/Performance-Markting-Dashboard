@@ -3,9 +3,9 @@
    Headings Playfair Display, body Inter. (--blue / --purple are the accent slots: navy and dark amber.) */
 :root{
   --navy:#14213D; --navy-2:#1F3158; --blue:#14213D; --blue-d:#0C1527; --blue-soft:#FFF4E0; --purple:#A8670A; --purple-soft:#E8EBF2;
-  --amber:#FFB020; --amber-d:#E59A12; --amber-text:#A8670A;
-  --bg:#F1ECE3; --bg-2:#E8E1D5; --white:#fff; --text:#1C2D52; --muted:#52607B; --faint:#7D8CA7; --line:#DED6C8; --line-2:#E8E1D5;
-  --good:#137333; --good-soft:#E6F4EA; --warn:#B06000; --warn-soft:#FEF7E0; --bad:#C5221F; --bad-soft:#FCE8E6;
+  --amber:#FFB020; --amber-d:#E59A12; --amber-text:#8A5508;
+  --bg:#F1ECE3; --bg-2:#E8E1D5; --white:#fff; --text:#1C2D52; --muted:#52607B; --faint:#56647D; --line:#DED6C8; --line-2:#E8E1D5;
+  --good:#137333; --good-soft:#E6F4EA; --warn:#9A5200; --warn-soft:#FEF7E0; --bad:#C5221F; --bad-soft:#FCE8E6;
   --grad:linear-gradient(135deg,#FFB020 0%,#E59A12 100%);
   --r:16px; --r-sm:10px; --r-lg:24px;
   --sh:0 1px 2px rgba(20,33,61,.05),0 1px 3px rgba(20,33,61,.06);
@@ -85,6 +85,8 @@ ul{margin:0;padding:0;list-style:none}
 .sec-alt{background:var(--bg)}
 .sec-dark{background:var(--navy);color:#CBD5E1}
 .sec-dark h2,.sec-dark h3{color:#fff}
+/* blog posts: headings inside a dark (navy) box take the box's light text, not the page navy */
+.bg-aubergine h1,.bg-aubergine h2,.bg-aubergine h3,.bg-aubergine h4,.from-aubergine h1,.from-aubergine h2,.from-aubergine h3,.from-aubergine h4{color:inherit}
 .sec-head{max-width:760px;margin:0 auto 56px;text-align:center}
 .sec-head.left{margin-left:0;text-align:left}
 .sec-head p{margin-top:16px;color:var(--muted);font-size:1.1rem}
@@ -219,7 +221,7 @@ ul{margin:0;padding:0;list-style:none}
 .app-side span svg{width:15px;height:15px;flex:none}
 .app-side span.on{background:rgba(255,255,255,.1);color:#fff}
 .app-side span.on svg{color:#FFB020}
-.app-side small{color:#64748B;font-size:10px;letter-spacing:.08em;text-transform:uppercase;font-weight:700;padding:12px 10px 4px}
+.app-side small{color:#9AA6BF;font-size:10px;letter-spacing:.08em;text-transform:uppercase;font-weight:700;padding:12px 10px 4px}
 .app-main{padding:18px 18px 20px;background:#F7F9FC;min-width:0}
 .app-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
 .app-head h4{font-size:15px;color:var(--navy)}

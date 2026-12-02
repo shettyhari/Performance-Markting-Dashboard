@@ -65,7 +65,7 @@ PAGES.forEach((p) => {
 /* the posts' own Tailwind classes with their original palette and fonts; preflight off so the site styles stay in charge */
 const TW = '<script src="https://cdn.tailwindcss.com"></script>\n<script>tailwind.config={corePlugins:{preflight:false},theme:{extend:{colors:{' +
   "linen:{DEFAULT:'#F1ECE3',canvas:'#F1ECE3',top:'#E8E1D5',card:'#DFD7C7',soft:'#F8F5F0'},navy:{DEFAULT:'#14213D',dark:'#0C1527',light:'#1F3158',soft:'#E8EBF2'}," +
-  "amber:{DEFAULT:'#FFB020',hover:'#E59A12',light:'#FFF4E0'},aubergine:{DEFAULT:'#14213D',dark:'#0C1527',light:'#1F3158'},marigold:{DEFAULT:'#FFB020',hover:'#E59A12'}," +
+  "amber:{DEFAULT:'#FFB020',hover:'#E59A12',light:'#FFF4E0'},aubergine:{DEFAULT:'#14213D',dark:'#0C1527',light:'#1F3158'},marigold:{DEFAULT:'#FFB020',hover:'#E59A12',text:'#A8670A'}," +
   "icesilver:{canvas:'#F1ECE3',top:'#E8E1D5',card:'#DFD7C7'}},fontFamily:{serif:['\"Playfair Display\"','Georgia','serif'],sans:['Inter','system-ui','sans-serif']}}}};</script>\n";
 fs.mkdirSync(path.join(ROOT, "blog"), { recursive: true });
 posts.forEach((p) => {
