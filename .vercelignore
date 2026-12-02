@@ -1,0 +1,12 @@
+# Not part of the website: these stay in the repo but are never deployed (so they can't be downloaded or indexed).
+# The server functions only use api/ and package.json; the pages are the generated *.html at the root (sources in site/).
+/db/
+/ec2/
+/tests/
+/site/
+/supabase/
+/n8n/
+/chrome-extension/
+/CLAUDE.md
+/README.md
+/server.js

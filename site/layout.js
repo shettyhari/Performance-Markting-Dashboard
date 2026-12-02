@@ -5,6 +5,9 @@ const LOGOS = require("./logos.json");
 
 const ORIGIN = "https://getqlarity.online";
 const GTM = "GTM-TVJXDRJR";
+/* search engine ownership checks (public codes, not secrets): paste the content="…" value from Google Search Console /
+   Bing Webmaster Tools here, then npm run build:site. Leave empty when verifying another way (e.g. a DNS TXT record). */
+const VERIFY = { google: "", bing: "" };
 const SIGNUP = "/app?signup=1";
 const LOGIN = "/app";
 
@@ -59,7 +62,7 @@ function logo(key, label) {
   const L = LOGOS[key];
   if (!L) return null;
   const paths = L.parts ? L.parts.map((p) => '<path d="' + p[0] + '" fill="' + p[1] + '"/>').join("") : '<path d="' + L.d + '" fill="' + L.fill + '"/>';
-  return '<svg viewBox="0 0 24 24" role="img" aria-label="' + esc(label) + ' logo"><title>' + esc(label) + "</title>" + paths + "</svg>";
+  return '<svg viewBox="0 0 24 24" role="img" aria-label="' + esc(label) + ' logo">' + paths + "</svg>";   /* no <title>: SEO tools read it as a second page title */
 }
 const logoTile = (key, label, generic) => {
   const l = key ? logo(key, label) : null;
@@ -114,9 +117,11 @@ function head(p) {
     '<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n' +
     "<title>" + esc(p.title) + "</title>\n" +
     '<meta name="description" content="' + esc(p.description) + '">\n' +
-    '<link rel="canonical" href="' + url + '">\n' +
+    (p.noindex ? "" : '<link rel="canonical" href="' + url + '">\n') +
     '<meta name="robots" content="' + (p.noindex ? "noindex, follow" : "index, follow, max-image-preview:large") + '">\n' +
     '<meta name="theme-color" content="#14213D">\n' +
+    (VERIFY.google ? '<meta name="google-site-verification" content="' + esc(VERIFY.google) + '">\n' : "") +
+    (VERIFY.bing ? '<meta name="msvalidate.01" content="' + esc(VERIFY.bing) + '">\n' : "") +
     '<meta property="og:type" content="' + (p.ogType || "website") + '">\n<meta property="og:site_name" content="Qlarity">\n' +
     '<meta property="og:title" content="' + esc(p.ogTitle || p.title) + '">\n<meta property="og:description" content="' + esc(p.description) + '">\n' +
     '<meta property="og:url" content="' + url + '">\n<meta property="og:image" content="' + img + '">\n<meta property="og:image:width" content="1200">\n<meta property="og:image:height" content="630">\n' +

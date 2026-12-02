@@ -27,13 +27,13 @@ const PAGES = [
     body: P.home(), priority: "1.0",
     ld: [{ "@context": "https://schema.org", "@type": "SoftwareApplication", name: "Qlarity", applicationCategory: "BusinessApplication", operatingSystem: "Web",
       description: "Marketing, sales and business analytics platform powered by AI.", url: L.ORIGIN + "/", publisher: { "@id": L.ORIGIN + "/#org" } }] },
-  { file: "platform.html", path: "/platform", name: "Platform", title: "Business Intelligence Platform for Marketing & Sales Data | Qlarity",
+  { file: "platform.html", path: "/platform", name: "Platform", title: "Business Intelligence Platform for Marketing | Qlarity",
     description: "One platform for business intelligence: connect ad, CRM and sales data, centralise reporting, monitor KPIs and analyse performance with AI-assisted insights.", body: P.platform() },
-  { file: "features.html", path: "/features", name: "Features", title: "Features: Marketing Analytics, Lead Analytics & AI Reporting | Qlarity",
+  { file: "features.html", path: "/features", name: "Features", title: "Marketing, Lead & AI Analytics Features | Qlarity",
     description: "Campaign analytics, lead and sales analytics, revenue and ROAS, AI-powered reporting, custom dashboards and multi-brand analytics in one marketing analytics software.", body: P.features() },
   { file: "solutions.html", path: "/solutions", name: "Solutions", title: "Analytics Solutions for CEOs, Marketers & Agencies | Qlarity",
     description: "Business analytics dashboards for CEOs, marketing heads, performance marketers, digital agencies and data analysts — each role sees the numbers it needs.", body: P.solutions() },
-  { file: "integrations.html", path: "/integrations", name: "Integrations", title: "Integrations: Meta Ads, Google Ads, TeleCRM, HubSpot & More | Qlarity",
+  { file: "integrations.html", path: "/integrations", name: "Integrations", title: "Integrations: Meta Ads, Google Ads & CRMs | Qlarity",
     description: "Connect Meta Ads, Google Ads, TeleCRM, HubSpot, Zoho CRM, webhooks and file uploads to see marketing and sales performance in one connected view.", body: P.integrations() },
   { file: "about.html", path: "/about", name: "About", title: "About Qlarity: Bringing Clarity to Business Data",
     description: "Qlarity helps businesses connect information, understand performance and make better decisions through intelligent, AI-powered analytics.", body: P.about() },
@@ -44,14 +44,15 @@ const PAGES = [
   { file: "faq.html", path: "/faq", name: "FAQ", title: "FAQ: Qlarity Analytics, Integrations, AI & Pricing",
     description: "Answers about Qlarity: which platforms connect, how CPL and CPQL are calculated, how the AI analytics works, data security, the free trial and pricing.",
     body: P.faqPage(), priority: "0.7", ld: [P.faqLd([].concat.apply([], P.FAQ.map((g) => g[1])))] },
-  { file: "blog.html", path: "/blog", name: "Blog", title: "Blog: Marketing Analytics, CPQL & Attribution Guides | Qlarity",
+  { file: "blog.html", path: "/blog", name: "Blog", title: "Marketing Analytics & CPQL Guides | Qlarity Blog",
     description: "Practical guides on marketing analytics, cost per qualified lead, attribution and lead quality for marketers, agencies and growth teams.",
     body: P.blogIndex(posts.map((p) => Object.assign({}, p, { date: p.dateLabel }))), priority: "0.8" },
 ];
 const pr = P.pricing();
 PAGES.splice(5, 0, { file: "pricing.html", path: "/pricing", name: "Pricing", title: "Pricing: Analytics Plans for Businesses & Agencies | Qlarity",
   description: "Qlarity plans for small businesses, growing marketing teams, multi-brand businesses and agencies. Start with a free trial; monthly and yearly billing in INR.",
-  body: pr.body, ld: [P.faqLd(pr.faq)] });
+  body: pr.body, ld: [P.faqLd(pr.faq), { "@context": "https://schema.org", "@type": "SoftwareApplication", name: "Qlarity", applicationCategory: "BusinessApplication", operatingSystem: "Web", url: L.ORIGIN + "/pricing",
+    offers: [["Growth", "14999"], ["Agency", "34999"]].map((o) => ({ "@type": "Offer", name: o[0] + " plan (monthly, excl. GST)", price: o[1], priceCurrency: "INR", url: L.ORIGIN + "/pricing", category: "subscription" })) }] });
 
 PAGES.forEach((p) => {
   p.crumbs = p.path === "/" ? null : crumb(p.name, p.path);
@@ -67,9 +68,10 @@ fs.mkdirSync(path.join(ROOT, "blog"), { recursive: true });
 posts.forEach((p) => {
   const url = "/blog/" + p.slug;
   out.push(write("blog/" + p.slug + ".html", L.page({
-    path: url, title: p.title + " | Qlarity", ogTitle: p.title, description: p.description, ogType: "article", extraHead: TW,
+    path: url, title: p.title.length > 50 ? p.title : p.title + " | Qlarity",   /* long article titles skip the suffix (search results cut at ~60) */ ogTitle: p.title, description: p.description, ogType: "article", extraHead: TW,
     crumbs: [{ "@type": "ListItem", position: 2, name: "Blog", item: L.ORIGIN + "/blog" }, { "@type": "ListItem", position: 3, name: p.title, item: L.ORIGIN + url }],
-    ld: [{ "@context": "https://schema.org", "@type": "Article", headline: p.title, description: p.description, datePublished: p.date || undefined, image: L.ORIGIN + "/brand/qlarity-og.png",
+    ld: [{ "@context": "https://schema.org", "@type": "Article", headline: p.title, description: p.description, datePublished: p.date || undefined, dateModified: p.date || undefined, image: L.ORIGIN + "/brand/qlarity-og.png",
+      author: /Harikrishna Shetty/.test(p.body) ? { "@type": "Person", name: "Harikrishna Shetty" } : { "@id": L.ORIGIN + "/#org" },
       mainEntityOfPage: L.ORIGIN + url, publisher: { "@id": L.ORIGIN + "/#org" } }],
     body: '<article class="post">' + p.body + "</article>\n" + L.ctaBand("See What Your Ad Spend Really Delivers.", "Bring your ads, leads and sales together in one place.", { alt: true }),
   })));
@@ -81,6 +83,13 @@ posts.forEach((p) => {
   out.push(write(n + ".html", L.page({ path: "/" + n, name: meta.title.replace(/ · Qlarity$/, ""), title: meta.title, description: meta.description,
     body: '<article class="legal wrap-narrow">' + fs.readFileSync(path.join(__dirname, "legal", n + ".html"), "utf8") + "</article>" })));
 });
+
+/* 404: Vercel shows /404.html for any unknown address */
+out.push(write("404.html", L.page({ path: "/404", name: "Page not found", title: "Page not found | Qlarity", description: "This page doesn't exist. Find what you need from the Qlarity home page.", noindex: true,
+  body: '<section class="page-hero"><div class="wrap"><span class="eyebrow">404</span><h1>We couldn\'t find that page.</h1><p class="lead">The address may be mistyped, or the page has moved.</p>' +
+    '<div class="hero-cta"><a class="btn btn-primary btn-lg" href="/">Go to the home page</a><a class="btn btn-ghost btn-lg" href="/contact">Contact us</a></div></div></section>' +
+    '<section class="sec"><div class="wrap"><div class="grid g3">' + [["/platform", "Platform", "One place for marketing, sales and business data."], ["/features", "Features", "Marketing, lead, revenue and AI analytics."], ["/pricing", "Pricing", "Plans for businesses and agencies."], ["/integrations", "Integrations", "Meta Ads, Google Ads, CRMs and more."], ["/blog", "Blog", "Guides on CPQL, attribution and lead quality."], ["/faq", "FAQ", "Answers about Qlarity."]]
+      .map((x) => '<a class="res-card" href="' + x[0] + '"><h3>' + x[1] + "</h3><p>" + x[2] + '</p><span class="link-arrow">Open</span></a>').join("") + "</div></div></section>" })));
 
 /* sitemap: public pages + articles (legal pages kept) */
 const today = new Date().toISOString().slice(0, 10);

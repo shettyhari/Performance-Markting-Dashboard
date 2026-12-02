@@ -1,10 +1,8 @@
-# Qlarity: the marketing, blog, and legal pages are public; the dashboard and API are behind sign-in
+# Qlarity — the public website is open to all crawlers.
+# The dashboard (/app) and console (/admin) answer with "X-Robots-Tag: noindex" (vercel.json) so they stay out of search
+# results; they aren't blocked here so crawlers can see that. The API has nothing to crawl.
 User-agent: *
 Allow: /
-Allow: /blog
-Allow: /blog/*
-Disallow: /app
 Disallow: /api/
-Disallow: /admin
 
 Sitemap: https://getqlarity.online/sitemap.xml

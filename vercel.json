@@ -31,6 +31,30 @@
       "maxDuration": 30
     }
   },
+  "cleanUrls": true,
+  "redirects": [
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "www.getqlarity.online"
+        }
+      ],
+      "destination": "https://getqlarity.online/:path*",
+      "permanent": true
+    },
+    {
+      "source": "/how-it-works",
+      "destination": "/#how-it-works",
+      "permanent": true
+    },
+    {
+      "source": "/roi-calculator",
+      "destination": "/pricing",
+      "permanent": true
+    }
+  ],
   "rewrites": [
     {
       "source": "/app",
@@ -113,21 +137,64 @@
       "destination": "/admin.html"
     }
   ],
-  "redirects": [
+  "headers": [
     {
-      "source": "/how-it-works",
-      "destination": "/#how-it-works",
-      "permanent": true
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        }
+      ]
     },
     {
-      "source": "/roi-calculator",
-      "destination": "/pricing",
-      "permanent": true
+      "source": "/app",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
     },
     {
-      "source": "/index.html",
-      "destination": "/",
-      "permanent": true
+      "source": "/app.html",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
+    },
+    {
+      "source": "/admin",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
+    },
+    {
+      "source": "/admin.html",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
+    },
+    {
+      "source": "/api/(.*)",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
     }
   ]
 }

@@ -13,7 +13,8 @@
     "dev": "node server.js",
     "test": "node tests/monitor.test.js && node tests/suite.test.js && node tests/tenancy.test.js && node tests/db.test.js && node tests/auth.test.js && node tests/admin.test.js && node tests/ai.test.js && node tests/performance.test.js && node tests/crm.test.js",
     "test:ui": "node tests/ui.smoke.js",
-    "build:site": "node site/build.js"
+    "build:site": "node site/build.js",
+    "indexnow": "node site/indexnow.js"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.5.8",
