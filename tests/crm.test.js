@@ -263,3 +263,64 @@ test("syncCrm(): pulls every TeleCRM workspace with its own token and Enterprise
     });
   } finally { global.fetch = origFetch; }
 });
+
+/* ---------- website (landing page) leads ---------- */
+const fs = require("fs"), path = require("path"), vm = require("vm");
+/* pull named top-level functions / vars out of app.html's inline script, to test them without a browser */
+function fromApp(names) {
+  const src = fs.readFileSync(path.join(__dirname, "..", "app.html"), "utf8");
+  const grab = (name) => {
+    const at = ["\nfunction " + name + "(", "\nvar " + name + " = "].map((k) => src.indexOf(k)).filter((x) => x >= 0)[0];
+    const m = at === undefined ? null : { index: at }; if (!m) throw new Error("not found: " + name);
+    let i = m.index + 1, depth = 0, started = false;
+    for (let j = i; j < src.length; j++) { const ch = src[j];
+      if (ch === "{" || ch === "[") { depth++; started = true; } else if (ch === "}" || ch === "]") { depth--; if (started && depth === 0) return src.slice(i, j + 1) + (src[j + 1] === ";" ? ";" : ""); } }
+    throw new Error("unbalanced: " + name);
+  };
+  const ctx = {}; vm.createContext(ctx); vm.runInContext(names.map(grab).join("\n"), ctx); return ctx;
+}
+
+test("Meta leads: the dashboard and the database agree (form / WhatsApp website conversions count; page views don't)", () => {
+  const { isLeadIndicator } = fromApp(["isLeadIndicator"]);
+  const sqlRe = /result_indicator ~\* '([^']+)'/.exec(fs.readFileSync(path.join(__dirname, "..", "db", "10-schema.sql"), "utf8"))[1];
+  const db = new RegExp(sqlRe, "i");
+  const cases = { "actions:lead": true, "actions:offsite_conversion.fb_pixel_lead": true, "actions:onsite_conversion.lead_grouped": true,
+    "actions:offsite_conversion.fb_pixel_custom.FormSubmit": true, "actions:onsite_conversion.messaging_conversation_started_7d": true,
+    "actions:click_to_whatsapp": true, "actions:landing_page_view": false, "actions:link_click": false, "reach": false, "actions:offsite_conversion.fb_pixel_purchase": false };
+  for (const [ind, want] of Object.entries(cases)) {
+    assert.strictEqual(isLeadIndicator(ind), want, "dashboard: " + ind);
+    assert.strictEqual(db.test(ind), want, "database: " + ind);
+  }
+});
+
+test("website leads: utm_campaign fills an empty campaign (dashboard upload and server sync); the CRM's campaign wins", async () => {
+  const ctx = fromApp(["blank", "clean", "findCol", "UTM_CAMPAIGN_COLS", "crmUtmFill", "findHeaderRow"]);
+  const S = { cols: { crm: { id: "Lead id", campaign: "Facebook Campaign Name" } } };
+  const aoa = [["Lead id", "Facebook Campaign Name", "UTM Campaign"], ["L1", "", "Summer Promo"], ["L2", "Winter Promo", "Other"], ["L3", "-", ""]];
+  assert.strictEqual(ctx.crmUtmFill(aoa, S), 1);
+  assert.deepStrictEqual(aoa.slice(1).map((r) => r[1]), ["Summer Promo", "Winter Promo", "-"]);
+  const noCol = [["Lead id", "utm_campaign"], ["L9", "Summer Promo"]];
+  assert.strictEqual(ctx.crmUtmFill(noCol, S), 1);
+  assert.deepStrictEqual(noCol, [["Lead id", "utm_campaign", "Facebook Campaign Name"], ["L9", "Summer Promo", "Summer Promo"]]);
+
+  // server: the same lead pushed or synced
+  const f1 = CRMLib.flat({ "Lead id": "W1", "Facebook Campaign Name": "", "utm_campaign": "Summer Promo" });
+  const f2 = CRMLib.flat({ "Lead id": "W2", "Facebook Campaign Name": "Winter Promo", "utm_campaign": "Summer Promo" });
+  assert.ok(f1.utmcampaign && f2.facebookcampaignname);
+  const origFetch = global.fetch, posted = [];
+  const jsonResp = (b, range) => ({ ok: true, status: 200, headers: { get: () => range || "0-0/1" }, text: async () => JSON.stringify(b), json: async () => b });
+  global.fetch = async (url, opts) => {
+    const s = String(url);
+    if (s.indexOf("/rest/v1/uploads") >= 0 && opts && opts.method === "POST") return jsonResp([{ id: 7 }]);
+    if (s.indexOf("/rest/v1/rpc/lead_keys") >= 0) return jsonResp(JSON.parse(opts.body).vals.map(() => "h"));
+    if (s.indexOf("/rest/v1/crm_leads?on_conflict") >= 0) { posted.push(...JSON.parse(opts.body)); return jsonResp([]); }
+    return jsonResp([]);
+  };
+  try {
+    await DB.withOrg(Object.assign({}, ORG, { id: "00000000-0000-4000-8000-0000000000ac" }), async () => {
+      await CRMLib.ingestLeads([{ "Lead id": "W1", "Facebook Campaign Name": "", "utm_campaign": "Summer Promo", "Created On": "2026-12-01 10:00:00" },
+        { "Lead id": "W2", "Facebook Campaign Name": "Winter Promo", "utm_campaign": "Summer Promo", "Created On": "2026-12-01 11:00:00" }], { keywords: [["summer", "Alpha"], ["winter", "Beta"]] }, { sourceFile: "CRM push" });
+    });
+  } finally { global.fetch = origFetch; }
+  assert.deepStrictEqual(posted.map((r) => [r.lead_id, r.campaign, r.brand]), [["W1", "Summer Promo", "Alpha"], ["W2", "Winter Promo", "Beta"]]);
+});

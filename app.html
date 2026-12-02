@@ -1527,6 +1527,17 @@ function pickSheet(sheets, kind, S){
   return null;
 }
 var CUR_SYM = {INR: "₹", USD: "$", EUR: "€", GBP: "£", AED: "AED ", SGD: "S$", AUD: "A$", CAD: "C$"};
+/* Website (landing page) leads often reach the CRM with only a UTM campaign and an empty Facebook campaign field. Use the UTM
+   campaign as the lead's campaign in that case, so it matches its ad and brand (api/_crmlib.js does the same for synced leads).
+   Only empty campaign cells are filled; the CRM's own campaign always wins. */
+var UTM_CAMPAIGN_COLS = ["utm_campaign", "utm campaign", "utmcampaign", "utm-campaign", "campaign (utm)"];
+function crmUtmFill(aoa, S){
+  S = S || state.settings; var cc = S.cols.crm, ch = findHeaderRow(aoa || [], cc.id); if (ch < 0) return 0;
+  var H = aoa[ch], u = -1; UTM_CAMPAIGN_COLS.forEach(function(n){ if (u < 0) u = findCol(H, n); }); if (u < 0) return 0;
+  var c = findCol(H, cc.campaign); if (c < 0){ c = H.length; H.push(cc.campaign); }
+  var n = 0; for (var j = ch + 1; j < aoa.length; j++){ var r = aoa[j]; if (!r) continue;
+    if (blank(r[c]) && !blank(r[u])){ while (r.length <= c) r.push(""); r[c] = clean(r[u]); n++; } }
+  return n; }
 function findHeaderRow(aoa, name){ for (var i = 0; i < Math.min(aoa.length, 25); i++) if (findCol(aoa[i], name) >= 0) return i; return -1; }
 function classifyStatus(status, S){
   var l = status.toLowerCase(), ov = S.qlOverride[l];
@@ -1567,7 +1578,10 @@ function crmDupInfo(aoa, ch, S){
 }
 function normFbLead(v){ var x = clean(v).replace(/^l:/i, ""); return /^[0-9]{6,}$/.test(x) ? x : ""; }
 /* lead forms and WhatsApp / Messenger conversations count as leads; landing page views, link clicks etc. don't */
-function isLeadIndicator(v){ var t = String(v).toLowerCase(); return t.indexOf("lead") >= 0 || /messaging[ _.]?conversation/.test(t); }
+/* Meta leads = results whose indicator is a lead, form, message, conversation or WhatsApp result: the agreed definition, the same
+   regex as the database (db/10-schema.sql, result_indicator ~* 'lead|form|messag|conversation|whatsapp') and the alerts. Website
+   campaigns that optimise for a form-submit or WhatsApp conversion count; landing page views and link clicks don't. */
+function isLeadIndicator(v){ return /lead|form|messag|conversation|whatsapp/i.test(String(v)); }
 function prettyIndicator(v){ var s = String(v).replace(/^actions:/i, "").replace(/^offsite_conversion\.fb_pixel_/i, "").replace(/^onsite_conversion\./i, "").replace(/^omni_/i, "").replace(/[_.]+/g, " ").trim();
   return s ? s.charAt(0).toUpperCase() + s.slice(1) : String(v); }
 function levelKey(camp, adset, ad, lvl){ var k = camp.toLowerCase(); if (lvl >= 2) k += "|" + adset.toLowerCase(); if (lvl >= 3) k += "|" + ad.toLowerCase(); return k; }
@@ -6424,6 +6438,7 @@ function tryBuild(fromList){
   if (!crm) crm = {aoa: [], name: "", rows: 0, none: true};
   var first = state.source !== "upload", comb = state.metaFiles.length ? combineMeta(state.metaFiles) : {aoa: [], fileOf: [], dropped: 0, droppedFrom: {}, currencies: []};
   document.getElementById("team-banner").hidden = true;
+  crmUtmFill(crm.aoa);
   state.raw = {meta: comb.aoa, crm: crm.aoa, metaFileOf: comb.fileOf};
   state.metaReplaced = comb.dropped ? comb.droppedFrom : null;
   if (comb.dropped) toast(fInt(comb.dropped) + " Meta rows replaced by a later file for the same campaign and day (" + Object.keys(comb.droppedFrom).join(", ") + ")");

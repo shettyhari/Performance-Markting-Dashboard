@@ -37,7 +37,7 @@ const ALIAS = {
   id: ["leadid", "id", "leadsid", "telecrmleadid"],
   created: ["createdon", "createdat", "created", "leadcreatedon", "createdtime", "createddate", "leadcreatedat"],
   source: ["leadsource", "source"],
-  campaign: ["facebookcampaignname", "facebookcampaign", "fbcampaignname", "campaignname", "campaign"],
+  campaign: ["facebookcampaignname", "facebookcampaign", "fbcampaignname", "campaignname", "campaign", "utmcampaign"],   // UTM last: website leads with no Facebook campaign
   adset: ["facebookadsetname", "facebookadset", "fbadsetname", "adsetname", "adset"],
   ad: ["facebookad", "facebookadname", "fbadname", "adname", "ad"],
   status: ["status", "leadstatus", "stage"],
