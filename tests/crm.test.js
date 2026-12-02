@@ -324,3 +324,39 @@ test("website leads: utm_campaign fills an empty campaign (dashboard upload and 
   } finally { global.fetch = origFetch; }
   assert.deepStrictEqual(posted.map((r) => [r.lead_id, r.campaign, r.brand]), [["W1", "Summer Promo", "Alpha"], ["W2", "Winter Promo", "Beta"]]);
 });
+
+/* ---------- Meta purchases (a metric of their own, never leads) ---------- */
+test("purchases: a purchase result is a purchase, not a lead; Purchases columns win; old rows fall back to Results", () => {
+  const ctx = fromApp(["blank", "num", "isLeadIndicator", "isPurchaseIndicator", "metaRowPurchases"]);
+  assert.strictEqual(ctx.isPurchaseIndicator("actions:offsite_conversion.fb_pixel_purchase"), true);
+  assert.strictEqual(ctx.isPurchaseIndicator("actions:omni_purchase"), true);
+  assert.strictEqual(ctx.isPurchaseIndicator("actions:offsite_conversion.fb_pixel_lead"), false);
+  assert.strictEqual(ctx.isLeadIndicator("actions:offsite_conversion.fb_pixel_purchase"), false, "never a lead");
+  const c = { results: 0, lead: 0, indicator: 1, purchases: -1, purvalue: -1 };
+  assert.deepStrictEqual(Array.from(ctx.metaRowPurchases([12, "actions:offsite_conversion.fb_pixel_purchase"], c)), [12, 0, true]);
+  assert.deepStrictEqual(Array.from(ctx.metaRowPurchases([30, "actions:lead"], c)), [0, 0, false]);
+  const c2 = { results: 0, lead: 0, indicator: 1, purchases: 2, purvalue: 3 };   // export with Purchases columns, lead campaign
+  assert.deepStrictEqual(Array.from(ctx.metaRowPurchases([30, "actions:lead", 4, 5200], c2)), [4, 5200, false]);
+  assert.deepStrictEqual(Array.from(ctx.metaRowPurchases([9, "actions:omni_purchase", 0, 0], c2)), [9, 0, true], "saved before the column existed");
+});
+
+test("purchases: the Meta sync records purchases once (omni first) with their value", async () => {
+  const L = require("../api/_metalib");
+  assert.deepStrictEqual(L.COLS.slice(-2), ["purchases", "purchase_value"]);
+  const origFetch = global.fetch, jsonResp = (b) => ({ ok: true, status: 200, json: async () => b });
+  global.fetch = async (url) => {
+    const s = String(url);
+    if (s.indexOf("/rest/v1/rpc/get_org_secret") >= 0) return jsonResp("TOKEN");
+    if (s.indexOf("/insights?") >= 0) return jsonResp({ data: [{ date_start: "2026-12-01", campaign_name: "Shop · Sales", adset_name: "AS", ad_name: "Ad", ad_id: "9", objective: "OUTCOME_SALES",
+      spend: "1500.5", impressions: "1000", inline_link_clicks: "40", reach: "800",
+      actions: [{ action_type: "omni_purchase", value: "6" }, { action_type: "offsite_conversion.fb_pixel_purchase", value: "6" }, { action_type: "purchase", value: "6" }],
+      action_values: [{ action_type: "omni_purchase", value: "18000.40" }, { action_type: "offsite_conversion.fb_pixel_purchase", value: "18000.40" }] }] });
+    return jsonResp({ name: "Shop account", currency: "INR" });
+  };
+  try {
+    const rows = await DB.withOrg(ORG, () => L.accountRows("123", "2026-12-01", "2026-12-01"));
+    const r = rows[0], at = (k) => r[L.COLS.indexOf(k)];
+    assert.strictEqual(at("purchases"), 6); assert.strictEqual(at("purchase_value"), 18000.4);
+    assert.strictEqual(at("results"), 0, "a sales campaign has no lead results"); assert.strictEqual(at("spend"), 1500.5);
+  } finally { global.fetch = origFetch; }
+});

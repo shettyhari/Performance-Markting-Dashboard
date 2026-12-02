@@ -149,7 +149,7 @@ async function runMetaCron(req, res) {
     else { const ins = await sbFetch("uploads", { method: "POST", headers: { prefer: "return=representation" }, body: JSON.stringify([{ uploaded_by: "meta-auto-sync", meta_files: [AUTO_FILE], meta_rows: 0, crm_rows: 0, date_from: R.from, date_to: R.to }]) }); uid = ins[0].id; }
 
     const errors = [], done = [], files = new Set([AUTO_FILE]);
-    let rowsSaved = 0, olderDone = 0, idx = 0, noAdId = false;
+    let rowsSaved = 0, olderDone = 0, idx = 0, noAdId = false, noPur = false;
     const took = { ms: 0, n: 0 };
     const save = async (job, raw) => {
       const mm = {};
@@ -157,8 +157,10 @@ async function runMetaCron(req, res) {
         const camp = clean(r[4]), adset = clean(r[5]), ad = clean(r[6]), day = r[0]; if (!camp) return;
         const k = [camp, adset, ad, day].join("|~|"), x = mm[k];
         const row = { source_file: "Meta API · " + (r[2] || r[1]) + " · " + acctId(r[1] || job.a.id), campaign: camp, adset, ad, day, day_end: day, spend: r[7], results: r[8], result_indicator: r[9],
-          currency: r[3] || "INR", brand: job.a.brand || kw(camp), impressions: r[10], clicks: r[11], reach: r[12], ad_id: String(r[13] || "") };
+          currency: r[3] || "INR", brand: job.a.brand || kw(camp), impressions: r[10], clicks: r[11], reach: r[12], ad_id: String(r[13] || ""),
+          purchases: Number(r[14]) || 0, purchase_value: Number(r[15]) || 0 };
         if (x) { x.spend = Math.round((x.spend + row.spend) * 100) / 100; x.results += row.results; x.impressions += row.impressions; x.clicks += row.clicks; x.reach = null; if (!x.result_indicator) x.result_indicator = row.result_indicator;
+          x.purchases += row.purchases; x.purchase_value = Math.round((x.purchase_value + row.purchase_value) * 100) / 100;
           if (row.ad_id && (", " + x.ad_id + ", ").indexOf(", " + row.ad_id + ", ") < 0) x.ad_id = x.ad_id ? x.ad_id + ", " + row.ad_id : row.ad_id; }
         else mm[k] = row;
       });
@@ -171,9 +173,10 @@ async function runMetaCron(req, res) {
         await sbFetch("meta_ad_rows?campaign=in.(" + encodeURIComponent(camps.slice(i, i + 40).map(q).join(",")) + ")&day=gte." + job.from + "&day_end=lte." + job.to, { method: "DELETE" });
       const now = new Date().toISOString();
       for (let i = 0; i < rows.length; i += 500) {
-        const put = (strip) => sbFetch("meta_ad_rows?on_conflict=campaign,adset,ad,day,day_end", { method: "POST", headers: { prefer: "resolution=merge-duplicates,return=minimal" },
-          body: JSON.stringify(rows.slice(i, i + 500).map((r) => { const o = Object.assign({}, r, { upload_id: uid, updated_at: now }); if (strip) delete o.ad_id; return o; })) });
-        try { await put(noAdId); } catch (e) { if (!noAdId && /ad_id/i.test(e.message)) { noAdId = true; await put(true); } else throw e; }
+        const put = () => sbFetch("meta_ad_rows?on_conflict=campaign,adset,ad,day,day_end", { method: "POST", headers: { prefer: "resolution=merge-duplicates,return=minimal" },
+          body: JSON.stringify(rows.slice(i, i + 500).map((r) => { const o = Object.assign({}, r, { upload_id: uid, updated_at: now }); if (noAdId) delete o.ad_id; if (noPur) { delete o.purchases; delete o.purchase_value; } return o; })) });
+        // a database not yet updated (no ad_id / purchase columns) keeps syncing without them
+        for (;;) { try { await put(); break; } catch (e) { if (!noAdId && /ad_id/i.test(e.message)) noAdId = true; else if (!noPur && /purchase/i.test(e.message)) noPur = true; else throw e; } }
       }
       rowsSaved += rows.length;
     };

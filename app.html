@@ -1494,7 +1494,10 @@ var META_SYN = {
   impressions: {exact: ["impressions", "impr.", "impr"], prefix: ["impressions"]},
   reach: {exact: ["reach"], prefix: []},
   clicks: {exact: ["link clicks", "clicks (link)", "outbound clicks", "clicks (all)", "clicks", "all clicks"], prefix: ["link clicks"]},
-  adid: {exact: ["ad id", "ad_id", "adid", "ad id (meta)"], prefix: []}
+  adid: {exact: ["ad id", "ad_id", "adid", "ad id (meta)"], prefix: []},
+  /* Meta purchases: a metric of their own, never leads (Ads Manager "Purchases" / "Purchases conversion value" columns) */
+  purchases: {exact: ["purchases", "website purchases", "meta purchases", "purchases (all)", "on-facebook purchases"], prefix: []},
+  purvalue: {exact: ["purchases conversion value", "website purchases conversion value", "purchase conversion value", "purchase value", "purchases value"], prefix: ["purchases conversion value"]}
 };
 function hn(x){ return String(x == null ? "" : x).replace(/\s+/g, " ").trim().toLowerCase(); }
 /* find a Meta field: the name set in Settings first, then Meta's usual names; exact match before prefix match */
@@ -1506,7 +1509,7 @@ function metaCol(H, field, setName){
   return -1;
 }
 function detectMetaColumns(H, cm){
-  var c = {}; ["campaign", "adset", "ad", "spend", "results", "leads", "start", "end", "indicator", "impressions", "clicks", "reach", "adid"].forEach(function(f){ c[f] = metaCol(H, f, cm && cm[f]); });
+  var c = {}; ["campaign", "adset", "ad", "spend", "results", "leads", "start", "end", "indicator", "impressions", "clicks", "reach", "adid", "purchases", "purvalue"].forEach(function(f){ c[f] = metaCol(H, f, cm && cm[f]); });
   if (c.ad === c.adset) c.ad = -1;
   c.lead = c.results >= 0 ? c.results : c.leads;
   if (c.end === c.start) c.end = -1;
@@ -1582,6 +1585,15 @@ function normFbLead(v){ var x = clean(v).replace(/^l:/i, ""); return /^[0-9]{6,}
    regex as the database (db/10-schema.sql, result_indicator ~* 'lead|form|messag|conversation|whatsapp') and the alerts. Website
    campaigns that optimise for a form-submit or WhatsApp conversion count; landing page views and link clicks don't. */
 function isLeadIndicator(v){ return /lead|form|messag|conversation|whatsapp/i.test(String(v)); }
+/* a Meta result that is a purchase (pixel, on-Facebook or omni): counted as Purchases, never as leads */
+function isPurchaseIndicator(v){ return /purchase/i.test(String(v)) && !isLeadIndicator(v); }
+/* purchases and purchase value of one Meta row: the Purchases columns when the export has them, else a Results column whose
+   indicator is a purchase. Returns [purchases, value, resultsArePurchases]. */
+function metaRowPurchases(r, c){
+  var isPur = c.lead === c.results && c.results >= 0 && c.indicator >= 0 && isPurchaseIndicator(r[c.indicator]);
+  var pu = c.purchases >= 0 ? num(r[c.purchases]) : 0, pv = c.purvalue >= 0 ? num(r[c.purvalue]) : 0;
+  if (!pu && isPur) pu = num(r[c.results]);   /* rows saved before purchases had their own column */
+  return [pu, pv, isPur]; }
 function prettyIndicator(v){ var s = String(v).replace(/^actions:/i, "").replace(/^offsite_conversion\.fb_pixel_/i, "").replace(/^onsite_conversion\./i, "").replace(/^omni_/i, "").replace(/[_.]+/g, " ").trim();
   return s ? s.charAt(0).toUpperCase() + s.slice(1) : String(v); }
 function levelKey(camp, adset, ad, lvl){ var k = camp.toLowerCase(); if (lvl >= 2) k += "|" + adset.toLowerCase(); if (lvl >= 3) k += "|" + ad.toLowerCase(); return k; }
@@ -1657,6 +1669,11 @@ function deriveSales(o){
 }
 function derive(o){
   deriveSales(o);
+  /* Meta purchases: cost per purchase = spend of purchase campaigns ÷ purchases; purchase ROAS = Meta purchase value ÷ that spend
+     (N/A without purchases / a value). Lead campaigns' spend never dilutes them; CPL keeps the agreed all-spend definition. */
+  if (o.partial && o.src === "M"){ o.pur = null; o.purVal = null; o.purSp = null; }
+  o.cpp = isNum(o.purSp) && o.purSp > 0 && o.pur > 0 ? o.purSp / o.pur : null;
+  o.purRoas = isNum(o.purSp) && o.purSp > 0 && o.purVal > 0 ? o.purVal / o.purSp : null;
   o.qlRate = o.crm ? o.ql / o.crm : null;
   o.ctr = isNum(o.imp) && o.imp > 0 && isNum(o.clk) ? o.clk / o.imp : null;
   o.cpc = isNum(o.spend) && isNum(o.clk) && o.clk > 0 ? o.spend / o.clk : null;
@@ -1693,6 +1710,7 @@ function processData(metaAOA, crmAOA, S, range, nowOverride){
   brandOf = function(t){ var b = campBrand[campKey(t)]; return b || brandOfKw(t); };
   var missing = [];
   /* ---------- Meta (columns found by name, any order) ---------- */
+  var anyPur = false, anyPurVal = false, purCamp = {};
   var cm = S.cols.meta, metaAds = {}, metaOrder = [], metaRows = 0, metaResults = 0, dupRows = 0, nonLeadRows = 0, starts = [], ends = [], seen = {};
   var hasCtr = false, clicksCol = "", resultsCol = "", metaLevel = 3, currency = "₹", usedCols = {}, campInfo = {}, campInfoOrder = [];
   var exSet = {}, inSet = {}; (S.excludedCampaigns || []).forEach(function(n){ exSet[campKey(n)] = 1; }); (S.includedCampaigns || []).forEach(function(n){ inSet[campKey(n)] = 1; });
@@ -1722,6 +1740,9 @@ function processData(metaAOA, crmAOA, S, range, nowOverride){
       if (range && sD !== null){ inc = sD >= range.from && eD <= range.to; part = !inc && sD <= range.to && eD >= range.from; }
       var sk = key + "#" + (isNum(st) ? dayOf(st) : "x") + "#" + (isNum(en) ? dayOf(en) : "x"); seen[sk] = (seen[sk] || 0) + 1; if (seen[sk] > 1) dupRows++;
       var sp = c.spend >= 0 ? num(r[c.spend]) : 0, ui = c.lead >= 0 ? num(r[c.lead]) : 0;
+      var prv = metaRowPurchases(r, c), pu = prv[0], pv = prv[1]; if (prv[2]) ui = 0;   /* purchase results are purchases, not leads */
+      if (inc && pu > 0) anyPur = true; if (inc && pv > 0) anyPurVal = true;
+      if (pu > 0 || prv[2]) purCamp[campKey(camp)] = 1;   /* a purchase campaign: its spend is what purchases cost */
       var im = c.impressions >= 0 ? num(r[c.impressions]) : 0, ck = c.clicks >= 0 ? num(r[c.clicks]) : 0, rch = c.reach >= 0 && !blank(r[c.reach]) ? num(r[c.reach]) : null;
       var ci = infoOf(camp, brandOf(camp)); ci.inMeta = true;
       if (sD !== null && sD === eD){ var cdk = campKey(camp), cdd = campDay[cdk] || (campDay[cdk] = {tot: 0, d: {}}), cdv = cdd.d[sD] || (cdd.d[sD] = {ui: 0, sp: 0}); cdv.ui += ui; cdv.sp += sp; cdd.tot += ui; }
@@ -1736,8 +1757,11 @@ function processData(metaAOA, crmAOA, S, range, nowOverride){
       if (inc && rch !== null){ a.reach = (a.reach || 0) + rch; a.reachRows = (a.reachRows || 0) + 1; }
       if (inc){ a.spend += sp; a.ui += ui; a.imp += im; a.clk += ck; a.rowsIn = (a.rowsIn || 0) + 1; if (sp > 0) a.spendDays = (a.spendDays || 0) + (sD !== null && eD !== null && eD >= sD ? eD - sD + 1 : 1); metaResults += ui; metaRowsIn++; if (ui > 0 && eD !== null && !(a.lastUi >= eD)) a.lastUi = eD; }
       else if (part){ a.partial = true; partialRows++; }
+      if (inc){ a.pur = (a.pur || 0) + pu; a.purVal = (a.purVal || 0) + pv; }
     }
   }
+  /* purchase spend: the spend of purchase campaigns only, so cost per purchase and purchase ROAS aren't diluted by lead campaigns */
+  metaOrder.forEach(function(k){ var a = metaAds[k]; a.purSp = purCamp[campKey(a.campaign)] && !a.partial ? a.spend : 0; });
   /* ---------- campaign exclusion: manual list, plus campaigns whose Meta result is not a lead ---------- */
   var excl = {};
   (S.excludedCampaigns || []).forEach(function(n){ if (clean(n)) infoOf(n, brandOf(n)); });
@@ -1876,7 +1900,7 @@ function processData(metaAOA, crmAOA, S, range, nowOverride){
               spend: 0, ui: 0, imp: 0, clk: 0, metaAds: 0, nAds: 0, adsets: {}, crmOnly: 0, nocamp: !!a.nocamp}); order.push(key); }
       if (a.uiExcluded) gr.uiExcluded = true;
       gr.nAds++; gr.adsets[a.adset.toLowerCase()] = 1;
-      if (a.src === "M"){ gr.metaAds++; if (a.partial) gr.partial = true; else { gr.spend += a.spend; gr.ui += a.ui; gr.imp += a.imp || 0; gr.clk += a.clk || 0; if (isNum(a.lastUi) && !(gr.lastUi >= a.lastUi)) gr.lastUi = a.lastUi; } } else gr.crmOnly += a.crm;
+      if (a.src === "M"){ gr.metaAds++; if (a.partial) gr.partial = true; else { gr.spend += a.spend; gr.ui += a.ui; gr.imp += a.imp || 0; gr.clk += a.clk || 0; gr.pur = (gr.pur || 0) + (a.pur || 0); gr.purVal = (gr.purVal || 0) + (a.purVal || 0); gr.purSp = (gr.purSp || 0) + (a.purSp || 0); if (isNum(a.lastUi) && !(gr.lastUi >= a.lastUi)) gr.lastUi = a.lastUi; } } else gr.crmOnly += a.crm;
       if (!hasCtr){ gr.imp = null; gr.clk = null; }
       mergeLeads(gr, a); if (isNum(a.reach)){ gr.reach = (gr.reach || 0) + a.reach; gr.reachRows = (gr.reachRows || 0) + (a.reachRows || 0); }
     });
@@ -1891,10 +1915,11 @@ function processData(metaAOA, crmAOA, S, range, nowOverride){
   var brandRows = brandList.map(function(b){
     var o = newAcc({brand: b, spend: 0, ui: 0, imp: 0, clk: 0, nAds: 0});
     shown.forEach(function(a){ if (a.brand !== b) return; o.nAds++; if (a.partial) o.partial = true; if (isNum(a.spend)) o.spend += a.spend; if (isNum(a.ui)) o.ui += a.ui;
+      if (!a.partial && a.src === "M"){ o.pur = (o.pur || 0) + (a.pur || 0); o.purVal = (o.purVal || 0) + (a.purVal || 0); o.purSp = (o.purSp || 0) + (a.purSp || 0); }
       if (isNum(a.imp) && !a.partial) o.imp += a.imp; if (isNum(a.clk) && !a.partial) o.clk += a.clk;
       mergeLeads(o, a); if (isNum(a.reach) && !a.partial){ o.reach = (o.reach || 0) + a.reach; o.reachRows = (o.reachRows || 0) + (a.reachRows || 0); } });
     if (!hasCtr){ o.imp = null; o.clk = null; }
-    o.noCamp = noCampByBrand[b] || 0; if (o.partial){ o.spend = null; o.ui = null; o.imp = null; o.clk = null; } derive(o); return o;
+    o.noCamp = noCampByBrand[b] || 0; if (o.partial){ o.spend = null; o.ui = null; o.imp = null; o.clk = null; o.pur = null; o.purVal = null; o.purSp = null; } derive(o); return o;
   });
   /* ---------- checks ---------- */
   var sumShownCrm = 0, sumHiddenCrm = 0, sumShownUi = 0, sumHiddenUi = 0, unmappedAds = 0;
@@ -1959,7 +1984,7 @@ function processData(metaAOA, crmAOA, S, range, nowOverride){
           partialRows: partialRows, metaRowsIn: metaRowsIn,
           period: {metaStart: metaStart, metaEnd: metaEnd, effFrom: isNum(fromD) ? dayOf(fromD) : metaStart, effTo: isNum(toD) ? dayOf(toD) : metaEnd},
           resultsCol: resultsCol, metaLevel: metaLevel, metaCols: usedCols, currency: currency, missing: missing, counts: cnt, metaRows: metaRows, ads: ads, camps: camps, adsets: adsets, brandRows: brandRows,
-          hasManager: hasManager, hasCtr: hasCtr, clicksCol: clicksCol, checks: checks, excluded: exclList, campFlags: campFlags, statuses: statuses, campBrand: campBrand, needsCall: needsCall, lite: lite, leadRows: leadRows, wonOn: WON_ON, valOn: VAL_ON, allAds: all, crmData: ch >= 0 ? {head: ch, info: rowInfo, metaAds: metaAds} : null, dupList: dupList || [], dupIds: dupIds || {}, dupKeys: !!dupKeysFound, dupExcluded: !!S.dupExclude, unmatched: unmatched, brands: S.brands.slice(), showOther: S.showOther,
+          purOn: anyPur, purValOn: anyPurVal, hasManager: hasManager, hasCtr: hasCtr, clicksCol: clicksCol, checks: checks, excluded: exclList, campFlags: campFlags, statuses: statuses, campBrand: campBrand, needsCall: needsCall, lite: lite, leadRows: leadRows, wonOn: WON_ON, valOn: VAL_ON, allAds: all, crmData: ch >= 0 ? {head: ch, info: rowInfo, metaAds: metaAds} : null, dupList: dupList || [], dupIds: dupIds || {}, dupKeys: !!dupKeysFound, dupExcluded: !!S.dupExclude, unmatched: unmatched, brands: S.brands.slice(), showOther: S.showOther,
           slaMin: S.slaMin, diffAlert: S.diffAlert, slaTarget: S.slaTarget, platform: S.platform, now: nowT, holidaysActive: Object.keys(hol).length};
 }
 // ENGINE END
@@ -2019,11 +2044,12 @@ function sumRows(rows){
   var o = newAcc({spend: 0, ui: 0, imp: 0, clk: 0, nAds: 0, nAdsets: 0, metaAds: 0}); var anyMeta = false;
   var partial = false;
   rows.forEach(function(r){ if (r.partial) partial = true; if (isNum(r.spend)){ o.spend += r.spend; anyMeta = true; } if (isNum(r.ui)) o.ui += r.ui;
+    if (isNum(r.pur)) o.pur = (o.pur || 0) + r.pur; if (isNum(r.purVal)) o.purVal = (o.purVal || 0) + r.purVal; if (isNum(r.purSp)) o.purSp = (o.purSp || 0) + r.purSp;
     if (isNum(r.imp)){ o.imp += r.imp; o.anyImp = true; } if (isNum(r.clk)){ o.clk += r.clk; o.anyClk = true; }
     mergeLeads(o, r); if (isNum(r.reach)){ o.reach = (o.reach || 0) + r.reach; o.reachRows = (o.reachRows || 0) + (r.reachRows || 0); }
     o.nAds += r.nAds || 0; o.nAdsets += r.nAdsets || 0; });
   if (!o.anyImp) o.imp = null; if (!o.anyClk) o.clk = null;
-  if (partial || (!anyMeta && rows.length && rows.every(function(r){ return !isNum(r.ui); }))){ o.spend = null; o.ui = null; o.imp = null; o.clk = null; o.reach = null; o.partial = partial; }
+  if (partial || (!anyMeta && rows.length && rows.every(function(r){ return !isNum(r.ui); }))){ o.spend = null; o.ui = null; o.imp = null; o.clk = null; o.reach = null; o.pur = null; o.purVal = null; o.purSp = null; o.partial = partial; }
   return derive(o);
 }
 function remarks(r, level){
@@ -2218,7 +2244,11 @@ function salesCols(){
     {k: "saleRate", label: "Sale rate", t: "pct", def: isSales},
     {k: "cps", label: "Cost per sale", t: "inr", def: isSales},
     {k: "estRev", label: "Est. revenue", t: "inr", def: isSales || !!R.valOn},
-    {k: "estRoas", label: "Est. ROAS", t: "text", def: isSales || !!R.valOn, get: function(r){ return isNum(r.estRoas) ? r.estRoas.toFixed(2) + "×" : "N/A"; }}
+    {k: "estRoas", label: "Est. ROAS", t: "text", def: isSales || !!R.valOn, get: function(r){ return isNum(r.estRoas) ? r.estRoas.toFixed(2) + "×" : "N/A"; }},
+    {k: "pur", label: "Purchases (Meta)", t: "int", def: !!R.purOn},
+    {k: "cpp", label: "Cost per purchase", t: "inr", def: !!R.purOn},
+    {k: "purVal", label: "Purchase value (Meta)", t: "inr", def: !!R.purValOn},
+    {k: "purRoas", label: "Purchase ROAS (Meta)", t: "text", def: !!R.purValOn, get: function(r){ return isNum(r.purRoas) ? r.purRoas.toFixed(2) + "×" : "N/A"; }}
   ];
 }
 function mediaCols(){
@@ -4014,8 +4044,10 @@ function provSync(pk, W){
       var row = {_acc: r[C.account_id], source_file: P.prefix + (r[C.account_name] || r[C.account_id]) + " · " + aidL, campaign: camp, adset: adset, ad: ad, day: day, day_end: day,
         spend: Number(r[C.spend]) || 0, results: Number(r[C.results]) || 0, result_indicator: r[C.result_indicator] || "", currency: r[C.currency] || "INR",
         brand: brandFor[String(r[C.account_id]).replace(/^act_/, "")] || kw(camp), impressions: Number(r[C.impressions]) || 0, clicks: Number(r[C.clicks]) || 0,
-        reach: r[C.reach] === null ? null : Number(r[C.reach]), ad_id: C.ad_id >= 0 && r[C.ad_id] ? String(r[C.ad_id]) : ""};
+        reach: r[C.reach] === null ? null : Number(r[C.reach]), ad_id: C.ad_id >= 0 && r[C.ad_id] ? String(r[C.ad_id]) : "",
+        purchases: C.purchases >= 0 ? Number(r[C.purchases]) || 0 : 0, purchase_value: C.purchase_value >= 0 ? Number(r[C.purchase_value]) || 0 : 0};
       if (x){ x.spend = Math.round((x.spend + row.spend) * 100) / 100; x.results += row.results; x.impressions += row.impressions; x.clicks += row.clicks; x.reach = null;
+        x.purchases += row.purchases; x.purchase_value = Math.round((x.purchase_value + row.purchase_value) * 100) / 100;
         if (row.ad_id && (", " + x.ad_id + ", ").indexOf(", " + row.ad_id + ", ") < 0) x.ad_id = x.ad_id ? x.ad_id + ", " + row.ad_id : row.ad_id;
         if (!x.result_indicator) x.result_indicator = row.result_indicator; }
       else mm[k] = row; });
@@ -5611,7 +5643,15 @@ function viewOverview(){
       kpi("Amount Spent", fShortINR(T.spend), rows.length + " ad rows")]);
   };
 
+  var grpPurchases = function(){
+    return grp("Purchases (Meta)", [
+      kpi("Purchases", fInt(T.pur), "Meta purchase results"),
+      kpi("Cost per purchase", isNum(T.cpp) ? fINR(T.cpp) : "N/A", "Purchase campaigns' spend ÷ purchases"),
+      kpi("Purchase value", R.purValOn && isNum(T.purVal) ? fShortINR(T.purVal) : "N/A", R.purValOn ? "Meta purchases conversion value" : "Not in the Meta data"),
+      kpi("Purchase ROAS", isNum(T.purRoas) ? T.purRoas.toFixed(2) + "×" : "N/A", "Purchase value ÷ purchase campaigns' spend")]);
+  };
   if (obj === "sales"){
+    if (R.purOn) sec.appendChild(grpPurchases());
     sec.appendChild(grpSales());
     sec.appendChild(grpMedia());
     sec.appendChild(grpLeads());
@@ -5620,11 +5660,13 @@ function viewOverview(){
     sec.appendChild(grpAwareness());
     sec.appendChild(grpMedia());
     sec.appendChild(grpLeads());
+    if (R.purOn) sec.appendChild(grpPurchases());
   } else {
     // leads
     sec.appendChild(grpLeads());
     sec.appendChild(grpSpeed());
     sec.appendChild(grpMedia());
+    if (R.purOn) sec.appendChild(grpPurchases());
     if (WON_ON || isNum(T.won)) sec.appendChild(grpSales());
   }
   sec.appendChild(renderFunnel(T));
@@ -7374,12 +7416,14 @@ function dbRowsFromRaw(rawIn, crmName){
       var d0 = dayOf(st), d1 = dayOf(en), adset = c.adset >= 0 ? clean(r[c.adset]) : "", ad = c.ad >= 0 ? clean(r[c.ad]) : "";
       out.from = out.from === null ? d0 : Math.min(out.from, d0); out.to = out.to === null ? d1 : Math.max(out.to, d1);
       var mmk = [camp, adset, ad, d0, d1].join("\u0001"), prevRow = mm[mmk];
+      var prvD = metaRowPurchases(r, c);
       mm[mmk] = {source_file: (mh === 0 && raw.metaFileOf && raw.metaFileOf[i - 1]) || "", campaign: camp, adset: adset, ad: ad, day: isoDay(d0), day_end: isoDay(d1),
+        purchases: Math.round(prvD[0] * 100) / 100, purchase_value: Math.round(prvD[1] * 100) / 100,
         spend: c.spend >= 0 ? Math.round(num(r[c.spend]) * 100) / 100 : 0, results: c.lead >= 0 ? num(r[c.lead]) : 0,
         result_indicator: c.indicator >= 0 && c.lead === c.results ? clean(r[c.indicator]) : "", currency: code, brand: brandOf(camp),
         impressions: c.impressions >= 0 ? Math.round(num(r[c.impressions])) : 0, clicks: c.clicks >= 0 ? Math.round(num(r[c.clicks])) : 0,
         reach: c.reach >= 0 && !blank(r[c.reach]) ? Math.round(num(r[c.reach])) : null, ad_id: c.adid >= 0 ? clean(String(r[c.adid] == null ? "" : r[c.adid])) : ""};
-      if (prevRow){ var nr = mm[mmk]; nr.spend = Math.round((nr.spend + prevRow.spend) * 100) / 100; nr.results += prevRow.results; nr.impressions += prevRow.impressions; nr.clicks += prevRow.clicks; nr.reach = null;
+      if (prevRow){ var nr = mm[mmk]; nr.spend = Math.round((nr.spend + prevRow.spend) * 100) / 100; nr.results += prevRow.results; nr.purchases += prevRow.purchases || 0; nr.purchase_value = Math.round((nr.purchase_value + (prevRow.purchase_value || 0)) * 100) / 100; nr.impressions += prevRow.impressions; nr.clicks += prevRow.clicks; nr.reach = null;
         if (prevRow.ad_id && nr.ad_id !== prevRow.ad_id) nr.ad_id = [prevRow.ad_id, nr.ad_id].filter(Boolean).join(", "); }
     }
     out.meta = Object.keys(mm).map(function(k){ return mm[k]; });
@@ -7464,27 +7508,36 @@ function platS(S){ var m = myPrefs(), o = m.camps ? Object.assign({}, S, {exclud
 function metaUpsert(table, rows, onConflict){
   /* rows belong to the open workspace; unique keys start with org_id */
   rows = rows.map(function(r){ return Object.assign({}, r, {org_id: sb.org.id}); }); if (onConflict.indexOf("org_id") !== 0) onConflict = "org_id," + onConflict;
-  var strip = function(x){ return x.map(function(r){ var o = Object.assign({}, r); delete o.ad_id; return o; }); };
+  var strip = function(x){ return x.map(function(r){ var o = Object.assign({}, r); if (sb.noAdId) delete o.ad_id; if (sb.noPur){ delete o.purchases; delete o.purchase_value; } return o; }); };
   if (table !== "meta_ad_rows") return sb.client.from(table).upsert(rows, {onConflict: onConflict});
-  return sb.client.from(table).upsert(sb.noAdId ? strip(rows) : rows, {onConflict: onConflict}).then(function(r){
-    if (r.error && !sb.noAdId && /ad_id/i.test(r.error.message || "")){ sb.noAdId = true; return sb.client.from(table).upsert(strip(rows), {onConflict: onConflict}); }
-    return r; }); }
+  var tryUp = function(){ return sb.client.from(table).upsert(strip(rows), {onConflict: onConflict}).then(function(r){
+    var m = r.error ? r.error.message || "" : "";
+    if (m && !sb.noAdId && /ad_id/i.test(m)){ sb.noAdId = true; return tryUp(); }
+    if (m && !sb.noPur && /purchase/i.test(m)){ sb.noPur = true; return tryUp(); }   /* database not updated for purchases yet */
+    return r; }); };
+  return tryUp(); }
 function dbLoad(range, onProgress){
   if (isGoogle()) return dbLoadGoogle(range, onProgress);
   var S = state.settings, cc = S.cols.crm, p = {meta: 0, crm: 0};
   var tell = function(){ if (onProgress) onProgress(p); };
-  var mq = function(){ var q = sb.client.from("meta_ad_rows").select("campaign,adset,ad,day,day_end,spend,results,result_indicator,currency,impressions,clicks,reach,brand" + (sb.noAdId ? "" : ",ad_id")).order("id");
+  var mq = function(){ var q = sb.client.from("meta_ad_rows").select("campaign,adset,ad,day,day_end,spend,results,result_indicator,currency,impressions,clicks,reach,brand" + (sb.noAdId ? "" : ",ad_id") + (sb.noPur ? "" : ",purchases,purchase_value")).order("id");
     return range ? q.lte("day", isoDay(range.to)).gte("day_end", isoDay(range.from)) : q; };
   var cq = function(){ var q = sb.client.from("crm_leads").select("lead_id,created_on,lead_source,campaign,adset,ad,status,crm_brand,first_call,owner,manager,prev_lead,prev_created,dup_match,lead_name,phone,email,source_file").order("lead_id");
     return range ? q.gte("created_on", isoDay(range.from) + " 00:00:00").lt("created_on", isoDay(range.to + 1) + " 00:00:00") : q; };
-  var mAll = function(){ return sbAll(mq, function(n){ p.meta = n; tell(); }).catch(function(e){ if (!sb.noAdId && /ad_id/i.test((e && e.message) || "")){ sb.noAdId = true; return sbAll(mq, function(n){ p.meta = n; tell(); }); } throw e; }); };
+  var mAll = function(){ return sbAll(mq, function(n){ p.meta = n; tell(); }).catch(function(e){ var m = (e && e.message) || "";
+    if (!sb.noAdId && /ad_id/i.test(m)){ sb.noAdId = true; return mAll(); }
+    if (!sb.noPur && /purchase/i.test(m)){ sb.noPur = true; return mAll(); }   /* database not updated for purchases yet: load without them */
+    throw e; }); };
   return Promise.all([mAll(), sbAll(cq, function(n){ p.crm = n; tell(); }),
     sb.client.from("data_days").select("d").then(function(r){ if (r.error) throw r.error; return r.data; }),
     sb.client.from("org_settings").select("settings,updated_at,updated_by").eq("org_id", sb.org.id).maybeSingle().then(function(r){ return r.error ? null : r.data; })])
   .then(function(res){
     var cur = res[0].length ? res[0][0].currency : "INR";
-    var meta = [["Campaign name", "Ad set name", "Ad name", "Amount spent (" + cur + ")", "Results", "Reporting starts", "Reporting ends", "Result indicator", "Impressions", "Link clicks", "Reach", "Brand", "Ad ID"]]
-      .concat(res[0].map(function(m){ return [m.campaign, m.adset, m.ad, Number(m.spend), Number(m.results), m.day, m.day_end, m.result_indicator, Number(m.impressions || 0), Number(m.clicks || 0), m.reach === null || m.reach === undefined ? "" : Number(m.reach), m.brand || "", m.ad_id || ""]; }));
+    /* Purchases columns only when the workspace database has them (stored apart from Results, which stay leads) */
+    var withPur = !sb.noPur;
+    var meta = [["Campaign name", "Ad set name", "Ad name", "Amount spent (" + cur + ")", "Results", "Reporting starts", "Reporting ends", "Result indicator", "Impressions", "Link clicks", "Reach", "Brand", "Ad ID"].concat(withPur ? ["Purchases", "Purchases conversion value"] : [])]
+      .concat(res[0].map(function(m){ return [m.campaign, m.adset, m.ad, Number(m.spend), Number(m.results), m.day, m.day_end, m.result_indicator, Number(m.impressions || 0), Number(m.clicks || 0), m.reach === null || m.reach === undefined ? "" : Number(m.reach), m.brand || "", m.ad_id || ""]
+        .concat(withPur ? [Number(m.purchases || 0), Number(m.purchase_value || 0)] : []); }));
     /* several TeleCRM workspaces: one more column saying which one each lead came from (CRM leads data page, exports) */
     var SS = res[3] && res[3].settings ? res[3].settings : S, multi = crmExtras(SS).length > 0;
     var crm = [[cc.id, cc.created, cc.source, cc.campaign, cc.adset, cc.ad, cc.status, cc.brand, cc.firstCall, cc.owner, cc.manager, "Previous lead", "Previous lead created", "Duplicate match", "Name", cc.phone, cc.email].concat(multi ? ["TeleCRM workspace"] : [])]

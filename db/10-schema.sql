@@ -208,6 +208,9 @@ create table if not exists public.meta_ad_rows (
   constraint meta_ad_rows_key unique (org_id, campaign, adset, ad, day, day_end),
   constraint meta_ad_rows_dates check (day_end >= day)
 );
+-- Meta purchases and their conversion value: a metric of their own, never leads (results / result_indicator stay the lead result)
+alter table public.meta_ad_rows add column if not exists purchases numeric(14, 2) not null default 0;
+alter table public.meta_ad_rows add column if not exists purchase_value numeric(14, 2) not null default 0;
 create index if not exists meta_ad_rows_day_idx on public.meta_ad_rows (org_id, day, day_end);
 create index if not exists meta_ad_rows_upload_idx on public.meta_ad_rows (upload_id, source_file);
 
