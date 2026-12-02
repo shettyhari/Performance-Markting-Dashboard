@@ -11,7 +11,8 @@ ORGS=$(sudo -u postgres psql -d lp -qtAc "select id from public.organizations wh
 [ -n "$ORGS" ] || exit 0
 for ORG in $ORGS; do
   (
-    CODE=$(curl -s -o /dev/null -w '%{http_code}' -m 70 -X POST -H "content-type: application/json" -H "x-cron-secret: $CRON_SECRET" \
+    # --location: if the site's main address changes (getqlarity.online -> www…), still reach it; a 308 keeps the POST
+    CODE=$(curl -s -o /dev/null -w '%{http_code}' -m 70 --location --max-redirs 2 -X POST -H "content-type: application/json" -H "x-cron-secret: $CRON_SECRET" \
       --data '{}' "$APP_URL$P${SEP}org=$ORG")
     logger -t lp-fanout "$P org=$ORG → $CODE"
   ) &
