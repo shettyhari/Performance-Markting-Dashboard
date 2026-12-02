@@ -34,17 +34,6 @@
   "cleanUrls": true,
   "redirects": [
     {
-      "source": "/:path*",
-      "has": [
-        {
-          "type": "host",
-          "value": "www.getqlarity.online"
-        }
-      ],
-      "destination": "https://getqlarity.online/:path*",
-      "permanent": true
-    },
-    {
       "source": "/how-it-works",
       "destination": "/#how-it-works",
       "permanent": true

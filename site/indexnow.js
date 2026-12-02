@@ -6,7 +6,7 @@
 // The key is public by design: it is served at https://getqlarity.online/<key>.txt so engines can check the request is ours.
 "use strict";
 const fs = require("fs"), path = require("path");
-const ORIGIN = "https://getqlarity.online", KEY = "de619f2c52ea0433a2779007152da7e0";
+const ORIGIN = "https://www.getqlarity.online", KEY = "de619f2c52ea0433a2779007152da7e0";
 const args = process.argv.slice(2);
 const urls = args.length ? args.map((p) => ORIGIN + (p.startsWith("/") ? p : "/" + p))
   : Array.from(fs.readFileSync(path.join(__dirname, "..", "sitemap.xml"), "utf8").matchAll(/<loc>([^<]+)<\/loc>/g), (m) => m[1]);

@@ -5,4 +5,4 @@ User-agent: *
 Allow: /
 Disallow: /api/
 
-Sitemap: https://getqlarity.online/sitemap.xml
+Sitemap: https://www.getqlarity.online/sitemap.xml

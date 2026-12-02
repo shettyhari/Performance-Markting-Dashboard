@@ -3,7 +3,7 @@
 "use strict";
 const LOGOS = require("./logos.json");
 
-const ORIGIN = "https://getqlarity.online";
+const ORIGIN = "https://www.getqlarity.online";   /* the primary domain in Vercel (getqlarity.online redirects here) */
 const GTM = "GTM-TVJXDRJR";
 /* search engine ownership checks (public codes, not secrets): paste the content="…" value from Google Search Console /
    Bing Webmaster Tools here, then npm run build:site. Leave empty when verifying another way (e.g. a DNS TXT record). */
