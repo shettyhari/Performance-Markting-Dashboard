@@ -1,0 +1,90 @@
+# Qlarity
+
+> Qlarity is a marketing, sales and business analytics platform powered by AI. It brings advertising (Meta Ads, Google Ads), CRM and sales data together so businesses and agencies can see spend, leads, qualified leads, sales and estimated revenue in one place, per brand, and ask questions about it in plain language. Tagline: "Your Business. Your Data. Complete Clarity." — From Data to Decisions.
+
+Key facts:
+- Website: https://www.getqlarity.online/ · Dashboard (sign-in): https://www.getqlarity.online/app
+- Who it's for: CEOs and business owners, marketing heads, performance marketers, digital marketing agencies, and business / data analysts.
+- What it measures: ad spend, impressions, clicks, CTR, CPC, CPM, leads, cost per lead (CPL), qualified leads, cost per qualified lead (CPQL), sales, cost per sale, estimated revenue, ROAS, speed to lead (TAT), lead leaks and multi-touch attribution.
+- How numbers are calculated: CPL = spend ÷ leads; CPQL = spend ÷ qualified leads; cost per sale = spend ÷ sales; ROAS = estimated revenue ÷ spend (revenue = sales × the deal value set per brand, always labelled an estimate). Blended figures come from summed totals, never averages of ratios. Missing data shows as N/A, never 0.
+- Multi-brand and multi-client: brand rules map each campaign to a brand; totals are the sum of the brands; agencies keep one workspace per client.
+- AI: "Ask Qlarity" answers questions from the workspace's own data and shows what it looked up; it runs on the AI provider the workspace owner connects (Anthropic, OpenAI, Google Gemini or OpenAI-compatible). An AI morning digest can be sent to Telegram.
+- Privacy and security: each workspace's data is isolated in the database; API tokens are stored encrypted in a vault.
+- Pricing currency: INR, excluding GST. Free trial: 14 days on the first workspace, with Business features, no card needed. There is no online card payment yet; paid plans are set up with the Qlarity team.
+
+## Plans
+- **Starter**: For individuals and small businesses. On request (Talk to us about Starter pricing). Includes: Essential analytics dashboards; Core performance metrics: spend, leads, CPL, CPQL; Basic reporting; Limited data connections; Standard reporting access.
+- **Growth**: For growing businesses and marketing teams. ₹14,999 per month, or ₹11,999 per month billed yearly, excluding GST. Includes: Advanced analytics dashboards; Marketing and lead performance; 1 brand workspace; Up to 3 connected ad accounts (Meta & Google); Performance comparisons; Custom KPI tracking; AI-powered insights with your AI provider; Email support.
+- **Business**: For businesses managing multiple brands and teams. Custom (Custom quote for your volume). Includes: Multi-brand analytics; Advanced reporting; Business performance visibility; Unlimited workspaces and brands; AI-assisted data analysis; Team roles: viewer, editor, admin; Dedicated account manager.
+- **Agency**: For agencies managing multiple clients. ₹34,999 per month, or ₹27,999 per month billed yearly, excluding GST. Includes: Multi-client reporting; Up to 15 client workspaces; Client-wise dashboards; Campaign performance analysis; Consolidated reporting and Excel exports; Telegram alerts and reports; Priority email and WhatsApp support.
+
+## Integrations
+### Advertising Platforms
+- Meta Ads (available): Facebook and Instagram campaigns, ad sets and ads: spend, reach, clicks, CTR, CPC, CPM and lead results. Sync through the Marketing API or upload Ads Manager reports.
+- Google Ads (available): Search, Performance Max, Display and YouTube campaigns synced at campaign level, including accounts under a manager (MCC) account.
+- LinkedIn Ads (not available yet): Ad spend sync isn't available. LinkedIn visits can already be tracked as a source in attribution, with costs entered by hand.
+- Microsoft Advertising (not available yet): Ad spend sync isn't available. Microsoft Ads clicks are recognised by the website tracking script for attribution.
+
+### CRM & Sales Platforms
+- TeleCRM (available): Direct sync of leads, statuses and call times on your schedule. Several TeleCRM workspaces can feed one Qlarity workspace.
+- HubSpot (available): Direct sync of contacts with lead status, owner, UTM campaign and created date.
+- Zoho CRM (available): Direct sync of leads into Qlarity with your API token.
+- LeadSquared (via webhook or file upload): Send leads through the Qlarity webhook (for example with n8n), or upload an export.
+- Salesforce (via webhook or file upload): Send leads through the Qlarity webhook, or upload an export.
+- Any other CRM (via webhook or file upload): Any CRM that can send JSON or export CSV / Excel works with the webhook or file upload.
+
+### Data Sources
+- CSV & Excel upload (available): Upload Meta reports and CRM exports in any column layout; Qlarity finds the columns by name.
+- Website tracking (available): A first-party script that records visits and sources so leads can be attributed across channels.
+- Google Sheets (not available yet): A Google Sheets connector isn't available yet. Export the sheet as CSV or Excel and upload it.
+
+### Automation & APIs
+- REST webhook (available): Push leads as JSON with a workspace push key; new leads are added and existing ones updated.
+- n8n (available): A ready-made n8n workflow sends TeleCRM leads to Qlarity; adapt it for other sources.
+- Zapier & Make (via webhook or file upload): Use a Zapier or Make HTTP step to post leads to the Qlarity webhook.
+- Telegram alerts (available): Alerts, daily and weekly reports and the AI morning digest, sent to the person you choose.
+- AI providers (available): Ask Qlarity runs on your workspace's own AI provider: Anthropic, OpenAI, Google Gemini or an OpenAI-compatible service.
+- MCP for AI assistants (available): Connect an MCP-capable AI assistant to your workspace with an API key, to ask questions about your data.
+
+## Pages
+- [Platform](https://www.getqlarity.online/platform): One platform for business intelligence: connect ad, CRM and sales data, centralise reporting, monitor KPIs and analyse performance with AI-assisted insights.
+- [Features](https://www.getqlarity.online/features): Campaign analytics, lead and sales analytics, revenue and ROAS, AI-powered reporting, custom dashboards and multi-brand analytics in one marketing analytics software.
+- [Solutions](https://www.getqlarity.online/solutions): Business analytics dashboards for CEOs, marketing heads, performance marketers, digital agencies and data analysts — each role sees the numbers it needs.
+- [Integrations](https://www.getqlarity.online/integrations): Connect Meta Ads, Google Ads, TeleCRM, HubSpot, Zoho CRM, webhooks and file uploads to see marketing and sales performance in one connected view.
+- [Pricing](https://www.getqlarity.online/pricing): Qlarity plans for small businesses, growing marketing teams, multi-brand businesses and agencies. Start with a free trial; monthly and yearly billing in INR.
+- [About](https://www.getqlarity.online/about): Qlarity helps businesses connect information, understand performance and make better decisions through intelligent, AI-powered analytics.
+- [Contact](https://www.getqlarity.online/contact): Book a demo or ask a question. See how Qlarity connects your marketing, sales and business data and simplifies reporting.
+- [Resources](https://www.getqlarity.online/resources): Guides on CPQL, attribution and lead quality, plus FAQs, integrations and data protection — resources to get more from your marketing and sales data.
+- [Glossary](https://www.getqlarity.online/glossary): Definitions of CPL, CPQL, cost per sale, ROAS, CTR, CPC, CPM, speed to lead, lead leaks and marketing attribution, as Qlarity calculates them.
+- [FAQ](https://www.getqlarity.online/faq): Answers about Qlarity: which platforms connect, how CPL and CPQL are calculated, how the AI analytics works, data security, the free trial and pricing.
+- [Blog](https://www.getqlarity.online/blog): Practical guides on marketing analytics, cost per qualified lead, attribution and lead quality for marketers, agencies and growth teams.
+
+## Guides
+- [AI Lead Scoring for Meta and Google Ads: Train Algorithms on Real Buyers](https://www.getqlarity.online/blog/ai-lead-scoring-meta-google-ads): Cut wasted ad spend by up to 32%. Discover how real-time AI lead scoring filters spam submissions, predicts conversion intent, and feeds quality signals back to Meta CAPI and Google Ads.
+- [B2B Performance Marketing Attribution: First Click to Closed-Won Revenue](https://www.getqlarity.online/blog/b2b-performance-marketing-attribution-guide): Master B2B performance marketing attribution. How to connect Meta and Google ad clicks to HubSpot and TeleCRM closed-won deals across 90-day sales cycles.
+- [Cost Per Qualified Lead (CPQL): The Complete Guide to Stopping Wasted Ad Spend](https://www.getqlarity.online/blog/cost-per-qualified-lead-cpql-guide): Master Cost Per Qualified Lead (CPQL). Learn the CPQL formula, CPL vs CPQL benchmarks for Indian agencies, CRM pipeline sync, and how to eliminate wasted ad spend on Meta and Google.
+- [Multi-Currency Ad Spend Tracking for Indian Agencies: Reconciling USD, GBP, EUR & INR](https://www.getqlarity.online/blog/multi-currency-ad-spend-tracking-agencies): Master multi-currency ad spend tracking. How Indian performance agencies manage USD, GBP, EUR, AED client ad accounts alongside INR billing without spreadsheet chaos or forex reconciliation losses.
+
+## Definitions
+- **Cost per lead (CPL)**: Ad spend divided by the number of leads the ad platform reports. In Qlarity, CPL = amount spent ÷ Meta (or Google) leads for the same campaigns and dates. (CPL = spend ÷ leads)
+- **Qualified lead (QL)**: A lead whose CRM status you have marked as qualified — for example “Interested” or “Site visit booked”. Each workspace chooses its own qualified statuses.
+- **Cost per qualified lead (CPQL)**: Ad spend divided by qualified leads. It shows what a genuinely useful lead costs: a campaign with a low CPL can have a high CPQL if few of its leads qualify. (CPQL = spend ÷ qualified leads)
+- **Cost per sale / customer acquisition cost (CAC)**: Ad spend divided by the leads that became sales. A sale is a lead whose CRM status you have ticked as “Counts as a sale”. (Cost per sale = spend ÷ sales)
+- **Estimated revenue**: Sales multiplied by the deal value you set for each brand. Qlarity always labels it as an estimate, and shows N/A when a brand with sales has no deal value. (Est. revenue = sales × deal value)
+- **Return on ad spend (ROAS)**: Estimated revenue divided by ad spend. A ROAS of 3.5× means every ₹1 of ad spend brought an estimated ₹3.50 of revenue. (ROAS = est. revenue ÷ spend)
+- **Marketing ROI**: Estimated revenue minus ad spend, divided by ad spend, shown as a percentage. (ROI = (est. revenue − spend) ÷ spend)
+- **Lead-to-sale conversion rate**: The share of leads that became sales. (Conversion rate = sales ÷ leads)
+- **Click-through rate (CTR)**: Link clicks divided by impressions. (CTR = link clicks ÷ impressions)
+- **Cost per click (CPC)**: Ad spend divided by link clicks. (CPC = spend ÷ link clicks)
+- **Cost per thousand impressions (CPM)**: Ad spend divided by impressions, times 1,000. (CPM = spend ÷ impressions × 1,000)
+- **Speed to lead (TAT)**: The time between a lead arriving and its first call, counted in your working hours and time zone, with holidays skipped. Faster follow-up usually means more leads qualify.
+- **Lead leak**: A paid lead that never reached the CRM, a WhatsApp lead with no campaign attached, or an ad account that spends but isn't synced — money spent on leads nobody can follow up or measure.
+- **Repeat lead**: The same person enquiring again, matched by phone number or email within a brand. Qlarity counts them once so lead counts and CPL aren't inflated.
+- **Marketing attribution**: Sharing the credit for a lead between the channels and campaigns that person interacted with. Qlarity offers five models: first click, last click, linear, position-based (40/20/40) and time decay (7-day half-life).
+- **Blended metric**: A figure across several brands or channels, such as blended CPQL. Qlarity calculates it from summed totals (total spend ÷ total qualified leads), never by averaging the individual ratios.
+- **Unmapped spend**: Ad spend on campaigns that aren't assigned to any brand. Qlarity shows it separately instead of silently adding it to a brand's totals.
+
+## Optional
+- [Privacy policy](https://www.getqlarity.online/privacy)
+- [Terms of service](https://www.getqlarity.online/terms)
+- [Contact / book a demo](https://www.getqlarity.online/contact)

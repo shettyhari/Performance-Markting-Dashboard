@@ -475,3 +475,9 @@ h2{font-weight:700}
 .hl .grad-text{background-size:0% 100%;background-repeat:no-repeat;transition:background-size .9s cubic-bezier(.65,0,.35,1)}
 .hl.hl-play .grad-text{background-size:100% 100%}
 @media (prefers-reduced-motion:reduce){ .hl .hwi{transform:none;opacity:1;transition:none} .hl .grad-text{background-size:100% 100%;transition:none} }
+
+/* glossary */
+.gloss{padding:26px 0;border-bottom:1px solid var(--line);scroll-margin-top:96px}
+.gloss h2{font-size:1.5rem}
+.gloss p{margin-top:10px;color:var(--text);font-size:1.05rem}
+.gloss .formula code{display:inline-block;background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px 12px;font:600 14.5px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;color:var(--navy)}

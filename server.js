@@ -47,6 +47,7 @@ const REWRITES = {
   "/contact": "/contact.html",
   "/resources": "/resources.html",
   "/faq": "/faq.html",
+  "/glossary": "/glossary.html",
   "/pricing": "/pricing.html",
   "/admin": "/admin.html",
   "/privacy": "/privacy.html",

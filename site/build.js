@@ -41,6 +41,9 @@ const PAGES = [
     description: "Book a demo or ask a question. See how Qlarity connects your marketing, sales and business data and simplifies reporting.", body: P.contact(), priority: "0.7" },
   { file: "resources.html", path: "/resources", name: "Resources", title: "Resources: Marketing Analytics Guides & Help | Qlarity",
     description: "Guides on CPQL, attribution and lead quality, plus FAQs, integrations and data protection — resources to get more from your marketing and sales data.", body: P.resources(posts), priority: "0.7" },
+  { file: "glossary.html", path: "/glossary", name: "Glossary", title: "Marketing Analytics Glossary: CPL, CPQL, ROAS | Qlarity",
+    description: "Definitions of CPL, CPQL, cost per sale, ROAS, CTR, CPC, CPM, speed to lead, lead leaks and marketing attribution, as Qlarity calculates them.",
+    body: P.glossary(), priority: "0.7", ld: [P.glossaryLd(L.ORIGIN + "/glossary")] },
   { file: "faq.html", path: "/faq", name: "FAQ", title: "FAQ: Qlarity Analytics, Integrations, AI & Pricing",
     description: "Answers about Qlarity: which platforms connect, how CPL and CPQL are calculated, how the AI analytics works, data security, the free trial and pricing.",
     body: P.faqPage(), priority: "0.7", ld: [P.faqLd([].concat.apply([], P.FAQ.map((g) => g[1])))] },
@@ -83,6 +86,49 @@ posts.forEach((p) => {
   out.push(write(n + ".html", L.page({ path: "/" + n, name: meta.title.replace(/ · Qlarity$/, ""), title: meta.title, description: meta.description,
     body: '<article class="legal wrap-narrow">' + fs.readFileSync(path.join(__dirname, "legal", n + ".html"), "utf8") + "</article>" })));
 });
+
+/* llms.txt (llmstxt.org): a plain, factual summary for AI assistants and answer engines, from the same data as the pages */
+const md = (s) => String(s).replace(/&amp;/g, "&").replace(/<[^>]+>/g, "");
+const plansTxt = P.pricingPlans().map((p) => "- **" + p.name + "**: " + md(p.for) + " " + (p.word ? md(p.price) + " (" + md(p.note) + ")." : p.m + " per month, or " + p.y + " per month billed yearly, excluding GST.") +
+  " Includes: " + p.list.map((x) => md(x).replace(/\.$/, "")).join("; ") + ".").join("\n");
+const intTxt = P.INTEGRATIONS.map((c) => "### " + c.cat + "\n" + c.items.map((it) => "- " + it[1] + " (" + { ok: "available", via: "via webhook or file upload", soon: "not available yet" }[it[2]] + "): " + md(it[3])).join("\n")).join("\n\n");
+const LLMS = [
+  "# Qlarity",
+  "",
+  "> Qlarity is a marketing, sales and business analytics platform powered by AI. It brings advertising (Meta Ads, Google Ads), CRM and sales data together so businesses and agencies can see spend, leads, qualified leads, sales and estimated revenue in one place, per brand, and ask questions about it in plain language. Tagline: \"Your Business. Your Data. Complete Clarity.\" — From Data to Decisions.",
+  "",
+  "Key facts:",
+  "- Website: " + L.ORIGIN + "/ · Dashboard (sign-in): " + L.ORIGIN + "/app",
+  "- Who it's for: CEOs and business owners, marketing heads, performance marketers, digital marketing agencies, and business / data analysts.",
+  "- What it measures: ad spend, impressions, clicks, CTR, CPC, CPM, leads, cost per lead (CPL), qualified leads, cost per qualified lead (CPQL), sales, cost per sale, estimated revenue, ROAS, speed to lead (TAT), lead leaks and multi-touch attribution.",
+  "- How numbers are calculated: CPL = spend ÷ leads; CPQL = spend ÷ qualified leads; cost per sale = spend ÷ sales; ROAS = estimated revenue ÷ spend (revenue = sales × the deal value set per brand, always labelled an estimate). Blended figures come from summed totals, never averages of ratios. Missing data shows as N/A, never 0.",
+  "- Multi-brand and multi-client: brand rules map each campaign to a brand; totals are the sum of the brands; agencies keep one workspace per client.",
+  "- AI: \"Ask Qlarity\" answers questions from the workspace's own data and shows what it looked up; it runs on the AI provider the workspace owner connects (Anthropic, OpenAI, Google Gemini or OpenAI-compatible). An AI morning digest can be sent to Telegram.",
+  "- Privacy and security: each workspace's data is isolated in the database; API tokens are stored encrypted in a vault.",
+  "- Pricing currency: INR, excluding GST. Free trial: 14 days on the first workspace, with Business features, no card needed. There is no online card payment yet; paid plans are set up with the Qlarity team.",
+  "",
+  "## Plans",
+  plansTxt,
+  "",
+  "## Integrations",
+  intTxt,
+  "",
+  "## Pages",
+  PAGES.filter((p) => p.path !== "/").map((p) => "- [" + (p.name || p.title) + "](" + L.ORIGIN + p.path + "): " + p.description).join("\n"),
+  "",
+  "## Guides",
+  posts.map((p) => "- [" + p.title + "](" + L.ORIGIN + "/blog/" + p.slug + "): " + p.description).join("\n"),
+  "",
+  "## Definitions",
+  P.GLOSSARY.map((g) => "- **" + g[1] + "**: " + g[2] + (g[3] ? " (" + g[3] + ")" : "")).join("\n"),
+  "",
+  "## Optional",
+  "- [Privacy policy](" + L.ORIGIN + "/privacy)",
+  "- [Terms of service](" + L.ORIGIN + "/terms)",
+  "- [Contact / book a demo](" + L.ORIGIN + "/contact)",
+  "",
+].join("\n");
+out.push(write("llms.txt", LLMS));
 
 /* 404: Vercel shows /404.html for any unknown address */
 out.push(write("404.html", L.page({ path: "/404", name: "Page not found", title: "Page not found | Qlarity", description: "This page doesn't exist. Find what you need from the Qlarity home page.", noindex: true,

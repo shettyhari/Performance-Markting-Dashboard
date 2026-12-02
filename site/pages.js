@@ -250,8 +250,8 @@ function integrations() {
 /* ================= PRICING ================= */
 /* Prices are the existing published ones (Growth = "Growth Brand", Agency = "Performance Agency"); Business = the existing custom-quote plan.
    Starter had no published price, so it shows "Pricing on request". Yearly = the existing per-month price when billed yearly. */
-function pricing() {
-  const plans = [
+function pricingPlans() {
+  return [
     { name: "Starter", for: "For individuals and small businesses.", price: "On request", word: true, note: "Talk to us about Starter pricing", cta: ["Start Free Trial", SIGNUP, "price_starter"],
       list: ["Essential analytics dashboards.", "Core performance metrics: spend, leads, CPL, CPQL.", "Basic reporting.", "Limited data connections.", "Standard reporting access."] },
     { name: "Growth", pop: true, for: "For growing businesses and marketing teams.", m: "₹14,999", y: "₹11,999", mNote: "per month + GST, billed monthly", yNote: "per month + GST, billed yearly (₹1,43,988)", cta: ["Choose Growth", "/contact?topic=" + encodeURIComponent("Plan: Growth"), "price_growth"],
@@ -261,6 +261,9 @@ function pricing() {
     { name: "Agency", for: "For agencies managing multiple clients.", m: "₹34,999", y: "₹27,999", mNote: "per month + GST, billed monthly", yNote: "per month + GST, billed yearly (₹3,35,988)", cta: ["Choose Agency", "/contact?topic=" + encodeURIComponent("Plan: Agency"), "price_agency"],
       list: ["Multi-client reporting.", "Up to 15 client workspaces.", "Client-wise dashboards.", "Campaign performance analysis.", "Consolidated reporting and Excel exports.", "Telegram alerts and reports.", "Priority email and WhatsApp support."] },
   ];
+}
+function pricing() {
+  const plans = pricingPlans();
   const cardP = (p) => '<article class="plan' + (p.pop ? " pop" : "") + ' reveal">' + (p.pop ? '<span class="pop-tag">Most popular</span>' : "") + "<h3>" + p.name + '</h3><p class="for">' + p.for + "</p>" +
     '<div class="price">' + (p.word ? '<strong class="word">' + p.price + "</strong>" : '<strong data-monthly="' + p.m + '" data-yearly="' + p.y + '">' + p.m + "</strong>") + "</div>" +
     '<p class="bill-note"' + (p.word ? "" : ' data-monthly="' + p.mNote + '" data-yearly="' + p.yNote + '"') + ">" + (p.word ? p.note : p.mNote) + "</p>" +
@@ -272,7 +275,7 @@ function pricing() {
     ["Multi-client reporting", N, N, N, Y], ["Workspaces", "On request", "1", "Unlimited", "Up to 15 clients"],
   ];
   const faq = [
-    ["Can I try Qlarity before subscribing?", "Yes. Create your account free and explore the platform with your own data — no card needed."],
+    ["Can I try Qlarity before subscribing?", "Yes. Your first workspace gets a 14-day free trial with everything in the Business plan, using your own data — no card needed."],
     ["How do I start a paid plan?", "Choose a plan and our team sets it up with you, including invoicing. Online card payment isn't live yet."],
     ["Can I change my plan later?", "Yes. Plan changes are arranged with our team and take effect from your next billing period."],
     ["Are monthly and yearly subscriptions available?", "Yes. Growth and Agency are available monthly or yearly; yearly billing costs less per month. Prices are in INR and exclude GST."],
@@ -285,7 +288,7 @@ function pricing() {
       pageHero("Pricing", "Powerful Analytics. Plans That Fit Your Business.", "Choose a plan that matches your data needs, reporting requirements and business goals. Start with a free trial and discover the value of unified analytics.",
         '<div><div class="bill-toggle" role="group" aria-label="Billing period"><button type="button" data-billing="monthly" aria-pressed="true">Monthly</button><button type="button" data-billing="yearly" aria-pressed="false">Yearly<span class="save">Save 20%</span></button></div></div>'),
       '<section class="sec" style="padding-top:64px"><div class="wrap"><div class="plans">' + plans.map(cardP).join("") + "</div>" +
-      '<div class="note-box" style="text-align:center"><b style="color:var(--navy)">Free trial:</b> create your account free and connect your data — no card needed. Paid plans are set up with our team; online card payment isn\'t live yet. Prices in INR, excluding GST. "Save 20%" applies to Growth and Agency on yearly billing.</div></div></section>',
+      '<div class="note-box" style="text-align:center"><b style="color:var(--navy)">Free trial:</b> your first workspace gets 14 days with everything in Business — no card needed. Paid plans are set up with our team; online card payment isn\'t live yet. Prices in INR, excluding GST. "Save 20%" applies to Growth and Agency on yearly billing.</div></div></section>',
       '<section class="sec sec-alt"><div class="wrap">' + secHead("Compare plans", "What's in each plan") +
       '<div class="table-scroll reveal"><table class="compare"><thead><tr><th scope="col">Feature</th><th scope="col">Starter</th><th scope="col">Growth</th><th scope="col">Business</th><th scope="col">Agency</th></tr></thead><tbody>' +
       rows.map((r) => '<tr><th scope="row" style="text-align:left;font-weight:500;background:#fff">' + r[0] + "</th>" + r.slice(1).map((c) => "<td>" + c + "</td>").join("") + "</tr>").join("") + "</tbody></table></div></div></section>",
@@ -345,8 +348,8 @@ function resources(posts) {
     posts.map((p) => '<a class="res-card reveal" href="/blog/' + p.slug + '"><span class="kind">Guide</span><h3>' + esc(p.title) + "</h3><p>" + esc(p.description) + '</p><span class="link-arrow">Read the guide</span></a>').join("") +
     '</div><div style="margin-top:24px"><a class="link-arrow" href="/blog">All articles</a></div></div></section>',
     '<section class="sec sec-alt"><div class="wrap">' + secHead("Help", "Answers and next steps", null, { left: true }) + '<div class="grid g3">' +
-    [["help", "FAQs", "Answers about the platform, data sources, AI, security and pricing.", "/faq", "Read the FAQs"], ["plug", "Integrations", "What connects today, what works through the webhook, and what doesn't yet.", "/integrations", "See integrations"], ["shield", "Security & privacy", "How workspace data is kept separate, encrypted and private.", "/privacy#security", "Read about data protection"],
-      ["calc", "Pricing", "Plans for small businesses, growing teams, multi-brand businesses and agencies.", "/pricing", "Compare plans"], ["mail", "Contact us", "Questions, partnerships or a demo — our team will get back to you.", "/contact", "Get in touch"], ["rocket", "Start free", "Create your account and connect a data source in minutes.", SIGNUP, "Start Free Trial"]]
+    [["book", "Glossary", "CPL, CPQL, ROAS, TAT, lead leaks and more — defined exactly as Qlarity calculates them.", "/glossary", "Read the glossary"], ["help", "FAQs", "Answers about the platform, data sources, AI, security and pricing.", "/faq", "Read the FAQs"], ["plug", "Integrations", "What connects today, what works through the webhook, and what doesn't yet.", "/integrations", "See integrations"], ["shield", "Security & privacy", "How workspace data is kept separate, encrypted and private.", "/privacy#security", "Read about data protection"],
+      ["calc", "Pricing", "Plans for small businesses, growing teams, multi-brand businesses and agencies.", "/pricing", "Compare plans"], ["mail", "Contact us", "Questions, partnerships or a demo — our team will get back to you.", "/contact", "Get in touch"]]
       .map((r) => '<a class="res-card reveal" href="' + r[3] + '">' + iconBox(r[0]) + '<h3 style="margin-top:16px">' + r[1] + "</h3><p>" + r[2] + '</p><span class="link-arrow">' + r[4] + "</span></a>").join("") + "</div></div></section>",
     ctaBand("Make Every Business Decision Count.", "Start understanding your data with unified analytics and AI-powered intelligence."),
   ].join("\n");
@@ -358,6 +361,8 @@ const FAQ = [
     ["What is Qlarity?", "Qlarity is a marketing, sales and business analytics platform. It brings your advertising, CRM and sales data together so you can see spend, leads, qualified leads, sales and estimated revenue in one place — and ask questions about it with AI."],
     ["Who is Qlarity for?", "CEOs and business owners, marketing heads, performance marketers, digital agencies and business analysts. Each role gets the view it needs from the same data."],
     ["Do I need technical skills to use it?", "No. Connect your ad accounts and CRM from the settings, or upload a report. Qlarity finds the columns it needs by name."],
+    ["How is Qlarity different from Meta Ads Manager or Google Ads reports?", "Ad platforms count the leads their own forms and clicks produce. Qlarity matches those leads to your CRM and its statuses, so you see how many became qualified leads and sales, and what each really cost (CPQL and cost per sale), across brands and channels in one place."],
+    ["Who uses Qlarity?", "Business owners and CEOs, marketing heads, performance marketers, digital marketing agencies and data analysts — mostly businesses that run Meta and Google ads for leads and track them in a CRM."],
     ["Can I manage several brands or clients?", "Yes. Brand rules map each campaign to a brand, and totals are always the sum of your brands. Agencies can keep one workspace per client and switch between them with one login."]]],
   ["Data & integrations", [
     ["Which platforms can I connect?", "Meta Ads and Google Ads sync directly. TeleCRM, HubSpot and Zoho CRM sync directly. Any other CRM can send leads through the Qlarity webhook (for example with n8n, Zapier or Make) or by uploading a CSV or Excel export."],
@@ -373,7 +378,8 @@ const FAQ = [
     ["How are my API tokens stored?", "Encrypted in a database vault. They are never shown in full again, never stored in your browser and never included in reports."],
     ["Who can see what?", "Workspace admins invite people as viewers, editors or admins. Only the workspace owner manages AI keys."]]],
   ["Pricing & trial", [
-    ["Is there a free trial?", "Yes. Create your account free and connect your data — no card needed."],
+    ["Is there a free trial?", "Yes. Your first workspace gets a 14-day free trial with everything in the Business plan — no card needed. When it ends, the workspace becomes read-only until you choose a plan; nothing is deleted."],
+    ["How much does Qlarity cost?", "Growth is ₹14,999 a month (₹11,999 a month billed yearly) and Agency ₹34,999 a month (₹27,999 billed yearly), excluding GST. Starter is priced on request and Business is a custom quote."],
     ["How do I buy a plan?", "Choose a plan on the pricing page and our team sets it up with you. Online card payment isn't live yet."],
     ["Are prices in INR?", "Yes, in INR and excluding GST. Growth and Agency are available monthly or yearly."]]],
 ];
@@ -398,4 +404,37 @@ function blogIndex(posts) {
   ].join("\n");
 }
 
-module.exports = { home, platform, features, solutions, integrations, pricing, about, contact, resources, faqPage, FAQ, faqLd, blogIndex, INTEGRATIONS };
+/* ================= GLOSSARY (definitions exactly as Qlarity calculates them) ================= */
+const GLOSSARY = [
+  ["cpl", "Cost per lead (CPL)", "Ad spend divided by the number of leads the ad platform reports. In Qlarity, CPL = amount spent ÷ Meta (or Google) leads for the same campaigns and dates.", "CPL = spend ÷ leads"],
+  ["qualified-lead", "Qualified lead (QL)", "A lead whose CRM status you have marked as qualified — for example “Interested” or “Site visit booked”. Each workspace chooses its own qualified statuses.", ""],
+  ["cpql", "Cost per qualified lead (CPQL)", "Ad spend divided by qualified leads. It shows what a genuinely useful lead costs: a campaign with a low CPL can have a high CPQL if few of its leads qualify.", "CPQL = spend ÷ qualified leads"],
+  ["cost-per-sale", "Cost per sale / customer acquisition cost (CAC)", "Ad spend divided by the leads that became sales. A sale is a lead whose CRM status you have ticked as “Counts as a sale”.", "Cost per sale = spend ÷ sales"],
+  ["estimated-revenue", "Estimated revenue", "Sales multiplied by the deal value you set for each brand. Qlarity always labels it as an estimate, and shows N/A when a brand with sales has no deal value.", "Est. revenue = sales × deal value"],
+  ["roas", "Return on ad spend (ROAS)", "Estimated revenue divided by ad spend. A ROAS of 3.5× means every ₹1 of ad spend brought an estimated ₹3.50 of revenue.", "ROAS = est. revenue ÷ spend"],
+  ["marketing-roi", "Marketing ROI", "Estimated revenue minus ad spend, divided by ad spend, shown as a percentage.", "ROI = (est. revenue − spend) ÷ spend"],
+  ["conversion-rate", "Lead-to-sale conversion rate", "The share of leads that became sales.", "Conversion rate = sales ÷ leads"],
+  ["ctr", "Click-through rate (CTR)", "Link clicks divided by impressions.", "CTR = link clicks ÷ impressions"],
+  ["cpc", "Cost per click (CPC)", "Ad spend divided by link clicks.", "CPC = spend ÷ link clicks"],
+  ["cpm", "Cost per thousand impressions (CPM)", "Ad spend divided by impressions, times 1,000.", "CPM = spend ÷ impressions × 1,000"],
+  ["tat", "Speed to lead (TAT)", "The time between a lead arriving and its first call, counted in your working hours and time zone, with holidays skipped. Faster follow-up usually means more leads qualify.", ""],
+  ["lead-leak", "Lead leak", "A paid lead that never reached the CRM, a WhatsApp lead with no campaign attached, or an ad account that spends but isn't synced — money spent on leads nobody can follow up or measure.", ""],
+  ["repeat-lead", "Repeat lead", "The same person enquiring again, matched by phone number or email within a brand. Qlarity counts them once so lead counts and CPL aren't inflated.", ""],
+  ["attribution", "Marketing attribution", "Sharing the credit for a lead between the channels and campaigns that person interacted with. Qlarity offers five models: first click, last click, linear, position-based (40/20/40) and time decay (7-day half-life).", ""],
+  ["blended-metric", "Blended metric", "A figure across several brands or channels, such as blended CPQL. Qlarity calculates it from summed totals (total spend ÷ total qualified leads), never by averaging the individual ratios.", ""],
+  ["unmapped-spend", "Unmapped spend", "Ad spend on campaigns that aren't assigned to any brand. Qlarity shows it separately instead of silently adding it to a brand's totals.", ""],
+];
+function glossary() {
+  return [
+    pageHero("Glossary", "Marketing Analytics Glossary.", "Clear definitions of the metrics behind lead generation and ad performance — exactly as Qlarity calculates them.",
+      '<div class="jump">' + GLOSSARY.map((g) => '<a href="#' + g[0] + '">' + g[1].replace(/ \(.*\)$/, "").replace(/ \/.*$/, "") + "</a>").join("") + "</div>"),
+    '<section class="sec"><div class="wrap-narrow">' + GLOSSARY.map((g) => '<article class="gloss reveal" id="' + g[0] + '"><h2>' + esc(g[1]) + "</h2><p>" + esc(g[2]) + "</p>" +
+      (g[3] ? '<p class="formula"><code>' + esc(g[3]) + "</code></p>" : "") + "</article>").join("") +
+    '<p class="center muted" style="margin-top:40px">More questions? Read the <a href="/faq">FAQ</a> or the <a href="/blog/cost-per-qualified-lead-cpql-guide">CPQL guide</a>.</p></div></section>',
+    ctaBand("See These Numbers for Your Own Business.", "Connect your ads and CRM and Qlarity calculates every one of them for you.", { alt: true }),
+  ].join("\n");
+}
+const glossaryLd = (url) => ({ "@context": "https://schema.org", "@type": "DefinedTermSet", "@id": url + "#terms", name: "Marketing analytics glossary", url,
+  hasDefinedTerm: GLOSSARY.map((g) => ({ "@type": "DefinedTerm", "@id": url + "#" + g[0], name: g[1], description: g[2] + (g[3] ? " " + g[3] + "." : ""), url: url + "#" + g[0], inDefinedTermSet: url + "#terms" })) });
+
+module.exports = { glossary, glossaryLd, GLOSSARY, pricingPlans, home, platform, features, solutions, integrations, pricing, about, contact, resources, faqPage, FAQ, faqLd, blogIndex, INTEGRATIONS };

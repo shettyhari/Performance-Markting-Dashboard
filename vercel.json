@@ -50,6 +50,10 @@
       "destination": "/app.html"
     },
     {
+      "source": "/glossary",
+      "destination": "/glossary.html"
+    },
+    {
       "source": "/faq",
       "destination": "/faq.html"
     },
@@ -182,6 +186,15 @@
         {
           "key": "X-Robots-Tag",
           "value": "noindex, nofollow"
+        }
+      ]
+    },
+    {
+      "source": "/llms.txt",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "text/plain; charset=utf-8"
         }
       ]
     }

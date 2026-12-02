@@ -8,6 +8,9 @@ const GTM = "GTM-TVJXDRJR";
 /* search engine ownership checks (public codes, not secrets): paste the content="…" value from Google Search Console /
    Bing Webmaster Tools here, then npm run build:site. Leave empty when verifying another way (e.g. a DNS TXT record). */
 const VERIFY = { google: "", bing: "" };
+/* official profiles (LinkedIn, X, YouTube, Crunchbase…): listed as sameAs so search and AI engines connect them to Qlarity */
+const SAME_AS = [];
+const BUILT = new Date().toISOString().slice(0, 10);
 const SIGNUP = "/app?signup=1";
 const LOGIN = "/app";
 
@@ -96,7 +99,7 @@ function footer() {
     '<div class="tl">Your Business. Your Data. Complete Clarity.</div><p>Unify marketing, sales and business data with intelligent analytics and AI-powered insights.</p></div>' +
     col("Platform", [["/platform", "Overview"], ["/features", "Features"], ["/integrations", "Integrations"], ["/pricing", "Pricing"]]) +
     col("Solutions", [["/solutions#ceos", "CEOs &amp; Business Owners"], ["/solutions#marketing-teams", "Marketing Teams"], ["/solutions#performance-marketers", "Performance Marketers"], ["/solutions#agencies", "Digital Agencies"], ["/solutions#analysts", "Business Analysts"]]) +
-    col("Resources", [["/blog", "Blog"], ["/faq", "FAQs"], ["/contact", "Contact Us"], ["/contact?topic=demo", "Book a Demo"]]) +
+    col("Resources", [["/blog", "Blog"], ["/glossary", "Glossary"], ["/faq", "FAQs"], ["/contact", "Contact Us"], ["/contact?topic=demo", "Book a Demo"]]) +
     col("Legal", [["/privacy", "Privacy Policy"], ["/terms", "Terms &amp; Conditions"], ["/privacy#security", "Data Protection"]]) +
     "</div>" +
     '<div class="foot-bot"><span>© 2026 Qlarity. All rights reserved.</span><span class="tag">From Data to Decisions.</span></div>' +
@@ -109,8 +112,11 @@ function head(p) {
   const ld = [{
     "@context": "https://schema.org", "@type": "Organization", "@id": ORIGIN + "/#org", name: "Qlarity", url: ORIGIN + "/",
     logo: ORIGIN + "/brand/qlarity-icon-512.png", slogan: "From Data to Decisions.",
+    description: "Qlarity is a marketing, sales and business analytics platform powered by AI. It connects ad, CRM and sales data so businesses and agencies see spend, leads, qualified leads, sales and revenue in one place.",
+    knowsAbout: ["Marketing analytics", "Business intelligence", "Cost per qualified lead (CPQL)", "Lead quality", "Marketing attribution", "Meta Ads", "Google Ads", "CRM analytics", "AI-powered reporting"],
+    sameAs: SAME_AS.length ? SAME_AS : undefined,
   }, {
-    "@context": "https://schema.org", "@type": "WebPage", "@id": url + "#page", url, name: p.title, description: p.description, isPartOf: { "@type": "WebSite", "@id": ORIGIN + "/#site", url: ORIGIN + "/", name: "Qlarity" },
+    "@context": "https://schema.org", "@type": "WebPage", "@id": url + "#page", url, name: p.title, description: p.description, dateModified: BUILT, inLanguage: "en-IN", isPartOf: { "@type": "WebSite", "@id": ORIGIN + "/#site", url: ORIGIN + "/", name: "Qlarity" },
     breadcrumb: p.path === "/" ? undefined : { "@type": "BreadcrumbList", itemListElement: [{ "@type": "ListItem", position: 1, name: "Home", item: ORIGIN + "/" }].concat(p.crumbs || [{ "@type": "ListItem", position: 2, name: p.name || p.title, item: url }]) },
   }].concat(p.ld || []);
   return '<!DOCTYPE html>\n<html lang="en" class="no-js">\n<head>\n' +
