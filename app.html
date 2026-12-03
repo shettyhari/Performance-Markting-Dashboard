@@ -1427,7 +1427,7 @@ var DEFAULT_SETTINGS = {
   optSource: false, optDates: false, optDedupe: false, dupExclude: true, dupDays: 0, showOther: false, from: "", to: "",
   metaSources: ["Facebook","Instagram"],
   qlPos: QL_POS_DEF.slice(), qlNeg: QL_NEG_DEF.slice(), qlOverride: {},
-  excludedCampaigns: [], includedCampaigns: [], autoExcludeNonLead: true, sourceMap: {},
+  excludedCampaigns: [], includedCampaigns: [], autoExcludeNonLead: true, sourceMap: {}, campRenames: {},
   holidays: [],
   cols: {
     meta: {campaign:"Campaign name", adset:"Ad set name", ad:"Ad name", spend:"Amount spent", results:"Results", leads:"Leads", start:"Reporting starts", end:"Reporting ends"},
@@ -1792,7 +1792,11 @@ function processData(metaAOA, crmAOA, S, range, nowOverride){
   var metaCampNames = {}, renameCache = {};
   Object.keys(metaAds).forEach(function(k0){ var c0 = metaAds[k0].campaign; if (c0) metaCampNames[c0.toLowerCase()] = c0; });
   var metaCampList = Object.keys(metaCampNames).filter(function(x){ return x.length >= 20; });
+  /* name fixes from Settings (CRM name -> Meta campaign), e.g. a landing page still sending last month's utm_campaign */
+  var fixes = {}; Object.keys(S.campRenames || {}).forEach(function(k){ var v = clean(S.campRenames[k]); if (v) fixes[clean(k).toLowerCase()] = v; });
+  var campMiss = {}, campFixed = {};
   function renamedCamp(name){ var l = name.toLowerCase(); if (metaCampNames[l]) return name; if (l in renameCache) return renameCache[l];
+    if (fixes[l]){ cnt.fixedCamp = (cnt.fixedCamp || 0) + 1; return (renameCache[l] = metaCampNames[fixes[l].toLowerCase()] || fixes[l]); }
     var st = l; prefixes.forEach(function(p){ if (st.indexOf(p) === 0) st = st.slice(p.length).replace(/^\s*\|\s*/, ""); }); var hit = metaCampNames[st] || null;
     if (!hit) for (var q = 0; q < metaCampList.length; q++){ var mcn = metaCampList[q]; if (l.length > mcn.length && l.slice(-mcn.length) === mcn && /\|\s*$/.test(l.slice(0, l.length - mcn.length))){ hit = metaCampNames[mcn]; break; } }
     if (hit) cnt.renamedCamp = (cnt.renamedCamp || 0) + 1;
@@ -1843,7 +1847,7 @@ function processData(metaAOA, crmAOA, S, range, nowOverride){
       if (isNum(created)) dataDays[dayOf(created)] = 1;
       if (range && !(isNum(created) && dayOf(created) >= range.from && dayOf(created) <= range.to)){ cnt.outsideSel++; continue; }
       var camp2 = clean(g(row, k.camp)), adset2 = clean(g(row, k.adset)), ad2 = clean(g(row, k.ad)), status = clean(g(row, k.status));
-      if (camp2) camp2 = renamedCamp(camp2);
+      var campIn = camp2; if (camp2) camp2 = renamedCamp(camp2);
       var crmBrand = clean(g(row, k.brand)), fc = k.fc >= 0 ? parseDT(row[k.fc]) : null, owner = clean(g(row, k.owner)) || "(unassigned)", manager = clean(g(row, k.manager)) || "(no manager)";
       var first = true;
       if (id){ if (id in idFirst){ first = false; cnt.dupExtra++; } else idFirst[id] = j; } else cnt.noId++;
@@ -1871,6 +1875,8 @@ function processData(metaAOA, crmAOA, S, range, nowOverride){
         ql: status ? !!classifyStatus(status, S).ql : false, dupOf: isDup ? dpi.prev : "",
         why: counted ? "" : (S.optDedupe && id && !first) ? "Repeated lead id" : (S.optSource && !sourceOK) ? "Not a Meta lead source" : (S.optDates && !inRange) ? "Outside the Meta data dates" : (S.dupExclude && isDup) ? "Duplicate person (left out)" : "Not counted"};
       if (!counted) continue;
+      if (campIn && fixes[campIn.toLowerCase()]){ var fx = campFixed[campIn.toLowerCase()] || (campFixed[campIn.toLowerCase()] = {campaign: campIn, brand: brand, n: 0}); fx.n++; }
+      if (camp2 && !mapped && !metaCampNames[camp2.toLowerCase()]){ var cm = campMiss[camp2] || (campMiss[camp2] = {campaign: camp2, brand: brand, n: 0}); cm.n++; }
       if (camp2 && excl[campKey(camp2)]){ cnt.excluded++; infoOf(camp2, brand).crm++; }
       if (status) statusSeen[status]++;
       var cls = status ? classifyStatus(status, S) : {ql: false};
@@ -1978,6 +1984,8 @@ function processData(metaAOA, crmAOA, S, range, nowOverride){
     {k: "levels", label: "Campaigns · ad sets · ads in the report", n: camps.length + " · " + adsets.length + " · " + ads.length, kind: "info"},
     {k: "missing", label: "Required columns not found", n: missing.length, kind: missing.length ? "bad" : "ok", detail: missing.join(", ")}
   ];
+  if (cnt.fixedCamp) checks.push({k: "fixedCamp", label: "CRM campaign names fixed to a Meta campaign (Settings › Brands & campaigns)", n: Object.keys(fixes).length, kind: "info",
+    detail: "Leads that came in under these names are counted under the Meta campaign you chose."});
   if (cnt.renamedCamp) checks.push({k: "renamed", label: "CRM campaign names matched to a renamed Meta campaign", n: cnt.renamedCamp, kind: "info",
     detail: "These campaigns were renamed in Meta (for example a “Agency |” prefix removed). Their CRM leads are counted under the new name."});
   var statuses = statusFirst.map(function(s){ var c2 = classifyStatus(s, S); return {status: s, count: statusSeen[s], ql: c2.ql, reason: c2.reason, override: S.qlOverride[s.toLowerCase()] || ""}; });
@@ -1992,7 +2000,7 @@ function processData(metaAOA, crmAOA, S, range, nowOverride){
           partialRows: partialRows, metaRowsIn: metaRowsIn,
           period: {metaStart: metaStart, metaEnd: metaEnd, effFrom: isNum(fromD) ? dayOf(fromD) : metaStart, effTo: isNum(toD) ? dayOf(toD) : metaEnd},
           resultsCol: resultsCol, metaLevel: metaLevel, metaCols: usedCols, currency: currency, missing: missing, counts: cnt, metaRows: metaRows, ads: ads, camps: camps, adsets: adsets, brandRows: brandRows,
-          purOn: anyPur, purValOn: anyPurVal, hasManager: hasManager, hasCtr: hasCtr, clicksCol: clicksCol, checks: checks, excluded: exclList, campFlags: campFlags, statuses: statuses, campBrand: campBrand, needsCall: needsCall, lite: lite, leadRows: leadRows, wonOn: WON_ON, valOn: VAL_ON, allAds: all, crmData: ch >= 0 ? {head: ch, info: rowInfo, metaAds: metaAds} : null, dupList: dupList || [], dupIds: dupIds || {}, dupKeys: !!dupKeysFound, dupExcluded: !!S.dupExclude, unmatched: unmatched, brands: S.brands.slice(), showOther: S.showOther,
+          purOn: anyPur, purValOn: anyPurVal, hasManager: hasManager, hasCtr: hasCtr, clicksCol: clicksCol, checks: checks, excluded: exclList, campFlags: campFlags, statuses: statuses, campBrand: campBrand, needsCall: needsCall, lite: lite, leadRows: leadRows, wonOn: WON_ON, valOn: VAL_ON, allAds: all, crmData: ch >= 0 ? {head: ch, info: rowInfo, metaAds: metaAds} : null, dupList: dupList || [], dupIds: dupIds || {}, dupKeys: !!dupKeysFound, dupExcluded: !!S.dupExclude, unmatched: unmatched, campMiss: Object.keys(campMiss).map(function(k){ return campMiss[k]; }), campFixed: Object.keys(campFixed).map(function(k){ return campFixed[k]; }), brands: S.brands.slice(), showOther: S.showOther,
           slaMin: S.slaMin, diffAlert: S.diffAlert, slaTarget: S.slaTarget, platform: S.platform, now: nowT, holidaysActive: Object.keys(hol).length};
 }
 // ENGINE END
@@ -2691,6 +2699,67 @@ function holidaysChanged(msg){
   render();
 }
 /* ================= map no-campaign CRM leads (WhatsApp Cloud API…) to a Meta campaign ================= */
+/* CRM campaign names that match no Meta campaign (a landing page still sending an old utm_campaign, a "– Copy"
+   name…): the team picks the Meta campaign; only names someone fixed here change, nothing is matched by guess */
+function campFixPanel(){
+  var S = state.settings, R = state.R; if (!S.campRenames || typeof S.campRenames !== "object") S.campRenames = {};
+  var D = state.fixDraft || (state.fixDraft = JSON.parse(JSON.stringify(S.campRenames)));
+  var norm = function(m){ var o = {}; Object.keys(m).forEach(function(k){ if (m[k]) o[k.toLowerCase()] = m[k]; }); return JSON.stringify(o, Object.keys(o).sort()); };
+  var getCI = function(m, name){ var l = name.toLowerCase(), v = ""; Object.keys(m).forEach(function(k){ if (k.toLowerCase() === l) v = m[k]; }); return v; };
+  var setCI = function(m, name, v){ var l = name.toLowerCase(); Object.keys(m).forEach(function(k){ if (k.toLowerCase() === l) delete m[k]; }); if (v) m[name] = v; };
+  var dirty = norm(D) !== norm(S.campRenames), canEdit = holCanEdit();
+  var box = el("div", {cls: "panel", id: "campfix"});
+  box.appendChild(el("div", {cls: "sec-head"}, el("h2", {text: "Campaign name fixes"}),
+    el("span", {cls: "note", text: "CRM leads whose campaign name matches no Meta campaign in these dates show “N/A” for Leads in UI. This happens when a landing page or form sends an old or typed utm_campaign " +
+      "(for example “… Oct26 | V1” while the Meta campaign is now “… Nov26 | V1”, or a “– Copy” name). Choose the Meta campaign they belong to and their leads are counted under it. " +
+      "To stop it for new leads, use utm_campaign={{campaign.name}} in the ad's URL parameters." + (sb.cfg ? (canEdit ? " Changes are shared with the team." : " Only admins and editors can change this.") : "")})));
+  if (!R){ box.appendChild(el("div", {cls: "empty", text: "Load data to see campaign names that don't match Meta."})); return box; }
+  var metaNames = R.camps.filter(function(c){ return !c.nocamp && c.metaAds; }).map(function(c){ return {name: c.campaign, brand: c.brand, spend: c.spend}; });
+  var rows = {}, add = function(name, brand, n){ var k = name.toLowerCase(); var r = rows[k] || (rows[k] = {key: k, name: name, brand: brand || "", n: 0}); r.n += n || 0; if (!r.brand && brand) r.brand = brand; };
+  (R.campMiss || []).forEach(function(m){ add(m.campaign, m.brand, m.n); });
+  (R.campFixed || []).forEach(function(m){ add(m.campaign, m.brand, m.n); });
+  Object.keys(S.campRenames).forEach(function(k){ add(k, "", 0); });
+  Object.keys(D).forEach(function(k){ add(k, "", 0); });
+  var list = Object.keys(rows).map(function(k){ return rows[k]; }).sort(function(a, b){ return b.n - a.n || (a.name < b.name ? -1 : 1); });
+  if (!list.length){ box.appendChild(el("div", {cls: "empty", text: "Every CRM campaign name in these dates matches a Meta campaign."})); return box; }
+  /* closest names first (shared words), so the right campaign is easy to find; nothing is chosen for you */
+  var words = function(t){ var o = {}; String(t).toLowerCase().split(/[^a-z0-9]+/).forEach(function(w){ if (w) o[w] = 1; }); return o; };
+  /* month tags (Oct26, Nov26…) count half: they are what usually changes between the CRM name and the Meta name */
+  var score = function(a, b){ var A = words(a), B = words(b), n = 0; Object.keys(A).forEach(function(w){ if (B[w]) n += /^(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\d{2,4}$/.test(w) ? 0.5 : 1; }); return n; };
+  var tb = el("tbody");
+  list.forEach(function(r){
+    var cur = getCI(D, r.name), saved = getCI(S.campRenames, r.name);
+    var opts = metaNames.slice().sort(function(a, b){ return score(r.name, b.name) - score(r.name, a.name) || (b.spend || 0) - (a.spend || 0); });
+    if (cur && !opts.some(function(o){ return o.name === cur; })) opts.unshift({name: cur, brand: "", spend: null, gone: true});
+    var sel = el("select", {disabled: canEdit ? null : true, "aria-label": "Meta campaign for " + r.name, style: "max-width:100%"},
+      [el("option", {value: "", text: "— Not fixed (keep the CRM name) —"})].concat(opts.map(function(o){
+        return el("option", {value: o.name, selected: o.name === cur ? true : null, text: o.name + (o.gone ? " · not in these dates" : o.brand ? " · " + o.brand : "")}); })));
+    sel.addEventListener("change", function(){ setCI(D, r.name, sel.value); state.fixMsg = null; render(); });
+    tb.appendChild(el("tr", null, el("td", {style: "min-width:260px;white-space:normal", text: r.name}), el("td", {cls: "nowrap", text: r.brand || "—"}),
+      el("td", {cls: "r", text: r.n ? fInt(r.n) : "—"}),
+      el("td", null, el("span", {cls: "pill " + (saved ? "good" : "mut"), text: saved ? "Fixed" : "Not matched"}),
+        cur !== saved ? el("div", {cls: "small", style: "color:var(--warn);margin-top:4px", text: "Changed · not saved"}) : null),
+      el("td", {style: "min-width:320px"}, sel)));
+  });
+  box.appendChild(el("div", {cls: "tbl-wrap", style: "max-height:none"}, el("table", null,
+    el("thead", null, el("tr", null, ["Campaign name in the CRM", "Brand", "Leads (these dates)", "Status", "Count under Meta campaign"].map(function(x){ return el("th", {scope: "col", style: "cursor:default", text: x}); }))), tb)));
+  if (canEdit){
+    var saveBtn = el("button", {cls: "btn", type: "button", id: "campfix-save", disabled: dirty ? null : true}, "Save name fixes");
+    saveBtn.addEventListener("click", function(){
+      saveBtn.disabled = true; saveBtn.textContent = "Saving…";
+      S.campRenames = JSON.parse(JSON.stringify(D)); state.fixDraft = null;
+      var local = storeSettings(true); if (state.raw) rebuild();
+      var n = Object.keys(S.campRenames).length, msg = "Saved. " + fInt(n) + " campaign name" + (n === 1 ? " is" : "s are") + " fixed; their leads now count under the Meta campaign you chose.";
+      dbSettingsChanged(true).then(function(shared){ state.fixMsg = {kind: "ok", text: msg + (shared ? " Shared with the team." : local ? "" : " Couldn't save in this browser.")}; render(); })
+        .catch(function(e){ state.fixMsg = {kind: "err", text: "Applied here, but not saved for the team: " + (e.message || e) + ". Try Save name fixes again."}; state.fixDraft = JSON.parse(JSON.stringify(S.campRenames)); render(); });
+    });
+    box.appendChild(el("div", {cls: "save-bar" + (dirty ? " dirty" : "")}, saveBtn,
+      dirty ? el("button", {cls: "btn ghost", type: "button", onclick: function(){ state.fixDraft = null; state.fixMsg = null; render(); }}, "Discard changes") : null,
+      el("span", {cls: "small", text: dirty ? "You have unsaved changes. Save to apply them to the dashboard." : "No unsaved changes."})));
+  }
+  if (state.fixMsg) box.appendChild(el("div", {cls: "msg " + state.fixMsg.kind, role: state.fixMsg.kind === "err" ? "alert" : "status", text: state.fixMsg.text}));
+  return box;
+}
 function sourceMapPanel(){
   var S = state.settings, R = state.R; if (!S.sourceMap || typeof S.sourceMap !== "object") S.sourceMap = {};
   var D = state.mapDraft || (state.mapDraft = JSON.parse(JSON.stringify(S.sourceMap)));
@@ -3831,7 +3900,7 @@ function leakGoMap(){ state.tab = "settings"; state.setTab = "brands"; render();
 /* ================= History: who changed what, when (recorded by the database, db/10-schema.sql) ================= */
 var HIST_KEYS = {brands: "Brands", keywords: "Brand rules (campaign word → brand)", slaMin: "Speed-to-lead target (minutes)", diffAlert: "UI vs CRM difference alert", slaTarget: "Within-SLA target",
   platform: "Platform", report: "Reports", qlPos: "Qualified-lead statuses", qlNeg: "Not-qualified statuses", qlOverride: "Lead status overrides", excludedCampaigns: "Campaigns left out of Leads in UI",
-  includedCampaigns: "Campaigns kept in Leads in UI", autoExcludeNonLead: "Leave out non-lead campaigns automatically", sourceMap: "Leads without a campaign", holidays: "Holidays",
+  includedCampaigns: "Campaigns kept in Leads in UI", autoExcludeNonLead: "Leave out non-lead campaigns automatically", sourceMap: "Leads without a campaign", campRenames: "Campaign name fixes", holidays: "Holidays",
   cols: "Export column names", metaAccounts: "Meta ad accounts", metaAutoSync: "Meta auto-sync", metaAutoRange: "Meta auto-sync range", metaSources: "Lead sources counted as Meta", googleAccounts: "Google Ads accounts", googleAutoSync: "Google auto-sync", googleAutoRange: "Google auto-sync range", alerts: "Telegram alerts",
   dupExclude: "Leave out repeat leads", dupDays: "Repeat-lead window (days)", showOther: "Show brands not in the list", optSource: "Lead-source filter", optDates: "Report date override",
   optDedupe: "Remove duplicate rows", from: "Report date override · from", to: "Report date override · to"};
@@ -5090,6 +5159,7 @@ function viewSettings(){
         myPrefs().camps && sbCanWrite() ? el("button", {cls: "btn ghost", type: "button", onclick: function(){ var C = myCamps(); S.excludedCampaigns = (C.ex || []).slice(); S.includedCampaigns = (C.inc || []).slice(); storeSettings(); toast("Your list is now the team default (for people without their own list, and Telegram alerts)"); render(); }}, "Make my list the team default") : null,
         el("span", {cls: "small", text: "Team default: " + ((S.excludedCampaigns || []).length ? (S.excludedCampaigns || []).length + " campaign(s) left out" : "none left out")}))));
     body.appendChild(sourceMapPanel());
+    body.appendChild(campFixPanel());
   }
   if (tab === "rules"){
     needsSave = true;
