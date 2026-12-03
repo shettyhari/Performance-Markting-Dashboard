@@ -360,3 +360,35 @@ test("purchases: the Meta sync records purchases once (omni first) with their va
     assert.strictEqual(at("results"), 0, "a sales campaign has no lead results"); assert.strictEqual(at("spend"), 1500.5);
   } finally { global.fetch = origFetch; }
 });
+
+test("page conversions: an ad set optimised for a lead custom conversion counts it as Meta leads; shop conversions never do", async () => {
+  const L = require("../api/_metalib");
+  const { isLeadIndicator } = fromApp(["isLeadIndicator"]);
+  assert.strictEqual(L.leadConversion({ custom_conversion_id: "555", custom_event_type: "PURCHASE" }), null, "a purchase custom conversion is not a lead");
+  assert.strictEqual(L.leadConversion({ page_id: "1" }), null, "instant forms keep the form result");
+  const origFetch = global.fetch, jsonResp = (b) => ({ ok: true, status: 200, json: async () => b }), seen = [];
+  global.fetch = async (url) => {
+    const s = String(url); seen.push(s);
+    if (s.indexOf("/rest/v1/rpc/get_org_secret") >= 0) return jsonResp("TOKEN");
+    if (s.indexOf("/insights?") >= 0) return jsonResp({ data: [
+      { date_start: "2026-12-01", campaign_name: "CW Salon | LP", adset_name: "LP AS", ad_name: "Ad", ad_id: "1", adset_id: "11", objective: "OUTCOME_LEADS", spend: "900", impressions: "5000", inline_link_clicks: "120",
+        actions: [{ action_type: "landing_page_view", value: "80" }, { action_type: "link_click", value: "120" }, { action_type: "offsite_conversion.custom.777", value: "7" }] },
+      { date_start: "2026-12-01", campaign_name: "Shop", adset_name: "Shop AS", ad_name: "Ad", ad_id: "2", adset_id: "22", objective: "OUTCOME_SALES", spend: "500", impressions: "3000", inline_link_clicks: "60",
+        actions: [{ action_type: "offsite_conversion.custom.888", value: "4" }] },
+      { date_start: "2026-12-01", campaign_name: "Reg", adset_name: "Reg AS", ad_name: "Ad", ad_id: "3", adset_id: "33", objective: "OUTCOME_LEADS", spend: "300", impressions: "2000", inline_link_clicks: "30",
+        actions: [{ action_type: "offsite_conversion.fb_pixel_complete_registration", value: "2" }] }] });
+    if (s.indexOf("/?ids=") >= 0) return jsonResp({
+      "11": { id: "11", promoted_object: { pixel_id: "9", custom_conversion_id: "777", custom_event_type: "OTHER" } },
+      "22": { id: "22", promoted_object: { pixel_id: "9", custom_conversion_id: "888", custom_event_type: "PURCHASE" } },
+      "33": { id: "33", promoted_object: { pixel_id: "9", custom_event_type: "COMPLETE_REGISTRATION" } } });
+    return jsonResp({ name: "Main account", currency: "INR" });
+  };
+  try {
+    const rows = await DB.withOrg(ORG, () => L.accountRows("123", "2026-12-01", "2026-12-01"));
+    const at = (r, k) => r[L.COLS.indexOf(k)];
+    assert.strictEqual(at(rows[0], "results"), 7); assert.ok(isLeadIndicator(at(rows[0], "result_indicator")), "the label counts as a Meta lead in the dashboard");
+    assert.strictEqual(at(rows[1], "results"), 0, "a purchase custom conversion is not a lead");
+    assert.strictEqual(at(rows[2], "results"), 2); assert.ok(isLeadIndicator(at(rows[2], "result_indicator")));
+    assert.strictEqual(seen.filter((u) => u.indexOf("/?ids=") >= 0).length, 1, "ad set goals are fetched in one batch");
+  } finally { global.fetch = origFetch; }
+});

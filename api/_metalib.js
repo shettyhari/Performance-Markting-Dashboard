@@ -18,9 +18,24 @@ async function all(url, max) {
   return out;
 }
 const act = (list, types) => { let s = 0; (list || []).forEach((a) => { if (types.indexOf(a.action_type) >= 0) s += n(a.value); }); return s; };
-/* what Meta's "Results" column would show for the row, from the campaign objective */
-function result(r) {
+/* The conversion an ad set is optimised for (its promoted object), when that conversion is a lead:
+   a custom conversion (offsite_conversion.custom.<id>) or the pixel's Complete registration.
+   Meta's "Results" column for such an ad set is that conversion, so a landing-page campaign that
+   optimises for a custom conversion ("LP Form Submit") shows its page conversions as leads.
+   Shop-type custom conversions (purchase, cart, checkout, payment, content view, search) never count as leads. */
+const NOT_LEAD_EVENTS = /PURCHASE|CART|CHECKOUT|PAYMENT|WISHLIST|CONTENT_VIEW|SEARCH|SUBSCRIBE|START_TRIAL|DONATE/;
+function leadConversion(po) {
+  if (!po) return null;
+  const ev = String(po.custom_event_type || "").toUpperCase();
+  if (NOT_LEAD_EVENTS.test(ev)) return null;
+  if (po.custom_conversion_id) return { type: "offsite_conversion.custom." + po.custom_conversion_id, label: "Leads (website conversion)" };
+  if (ev === "COMPLETE_REGISTRATION") return { type: "offsite_conversion.fb_pixel_complete_registration", label: "Leads (website registration)" };
+  return null;
+}
+/* what Meta's "Results" column would show for the row, from the ad set's conversion goal, else the campaign objective */
+function result(r, conv) {
   const obj = String(r.objective || "").toUpperCase(), A = r.actions || [];
+  if (conv) { const c = act(A, [conv.type]); if (c > 0) return [c, conv.label]; }
   const form = act(A, ["onsite_conversion.lead_grouped"]) || act(A, ["lead"]) || act(A, ["leadgen.other"]);
   const web = act(A, ["offsite_conversion.fb_pixel_lead"]) || act(A, ["onsite_web_lead"]);   // website leads tracked by the pixel
   const msgs = act(A, ["onsite_conversion.messaging_conversation_started_7d"]);
@@ -43,15 +58,28 @@ async function accountRows(accountId, from, to) {
   const q = new URLSearchParams({
     level: "ad", time_increment: "1", limit: "500", action_breakdowns: "action_type",
     time_range: JSON.stringify({ since: from, until: to }),
-    fields: "date_start,campaign_name,adset_name,ad_name,ad_id,objective,spend,impressions,inline_link_clicks,reach,actions,action_values",
+    fields: "date_start,campaign_name,adset_name,ad_name,ad_id,adset_id,objective,spend,impressions,inline_link_clicks,reach,actions,action_values",
   });
   const rows = await all(GRAPH + "/" + id + "/insights?" + q.toString(), 60);
+  const goals = await adsetGoals(rows.map((r) => r.adset_id));
   return rows.filter((r) => r.campaign_name).map((r) => {
-    const rs = result(r);
+    const rs = result(r, goals[r.adset_id]);
     return [String(r.date_start).slice(0, 10), id, info.name || id, info.currency || "", String(r.campaign_name || ""), String(r.adset_name || ""), String(r.ad_name || ""),
       Math.round(n(r.spend) * 100) / 100, rs[0], rs[1], Math.round(n(r.impressions)), Math.round(n(r.inline_link_clicks)), r.reach === undefined ? null : Math.round(n(r.reach)), String(r.ad_id || ""),
       firstAct(r.actions, PURCHASE_TYPES), Math.round(firstAct(r.action_values, PURCHASE_TYPES) * 100) / 100];
   });
+}
+/* each ad set's lead conversion goal, looked up 50 ad sets at a time (archived ones too); a failed lookup
+   only means those rows fall back to the objective-based result */
+async function adsetGoals(ids) {
+  const out = {}, list = Array.from(new Set((ids || []).filter(Boolean).map(String)));
+  for (let i = 0; i < list.length; i += 50) {
+    try {
+      const b = await graph(GRAPH + "/?ids=" + list.slice(i, i + 50).join(",") + "&fields=promoted_object");
+      Object.keys(b || {}).forEach((k) => { const c = leadConversion(b[k] && b[k].promoted_object); if (c) out[k] = c; });
+    } catch (e) { /* keep syncing without the goals */ }
+  }
+  return out;
 }
 async function adAccounts() {
   const list = await all(GRAPH + "/me/adaccounts?fields=id,account_id,name,currency,account_status,amount_spent&limit=200", 10);
@@ -117,4 +145,4 @@ async function accountsSpend(from, to) {
     spend: n(a.insights && a.insights.data && a.insights.data[0] && a.insights.data[0].spend) }))
     .sort((x, y) => (y.spend - x.spend) || (y.active - x.active));
 }
-module.exports = { VER, COLS, graph, all, result, accountRows, adAccounts, accountsSpend, accountFunds, accountBudgets, accountDaily, n };
+module.exports = { VER, COLS, graph, all, result, leadConversion, adsetGoals, accountRows, adAccounts, accountsSpend, accountFunds, accountBudgets, accountDaily, n };
