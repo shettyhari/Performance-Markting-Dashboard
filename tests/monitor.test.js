@@ -163,7 +163,7 @@ test("run(): critical sent alone, others grouped, report sent; failed Telegram g
   const fx = fixture(), db = fakeDb(fx), S = settings(); sent.length = 0;
   const out = await M.run(S, db.fetch);
   assert.ok(out.sent.indexOf("critical") >= 0 && out.sent.some((s) => s.indexOf("warnings:") === 0) && out.sent.indexOf("report") >= 0);
-  assert.ok(sent.some((t) => /CRITICAL · CONFIRMED/.test(t)) && sent.some((t) => /PERFORMANCE ALERTS/.test(t)) && sent.some((t) => /Test Co Ads · Today/.test(t)));
+  assert.ok(sent.some((t) => /CRITICAL · CONFIRMED/.test(t)) && sent.some((t) => /PERFORMANCE ALERTS/.test(t)) && sent.some((t) => /📊 <b>Test Co · \d/.test(t)));
   const out2 = await M.run(S, db.fetch); assert.strictEqual(out2.notify, 0, "nothing new on the next run");
   assert.ok(out2.sent.indexOf("report") < 0, "report waits for its 30-minute slot");
   db.issues = {}; tgFail = true; await M.run(S, db.fetch, { force: true }); tgFail = false;
@@ -257,6 +257,21 @@ test("reach only where it can't double-count: one dedicated ad account whose spe
   global.__acctSpend = {};
 });
 
+/* ---------- short performance summary (default) ---------- */
+test("short summary: same totals, unmapped disclosed, one line per brand, short; Detailed keeps the full report", async () => {
+  const fx = fixture(), db = fakeDb(fx), S = settings(), D = await prepared(S, db), Mx = M.metrics(D), found = M.detect(D, Mx);
+  const txt = M.reportShort(D, Mx, found), plain = tagless(txt);
+  assert.ok(txt.indexOf("<b>₹5,600</b>") >= 0, "total = listed brands");
+  assert.ok(/₹700 outside listed brands, not in totals/.test(plain), "unmapped spend disclosed, not added");
+  const lines = plain.split("\n").filter((l) => l.indexOf("• ") === 0);
+  assert.strictEqual(lines.reduce((a, l) => a + +((/₹([\d,]+)/.exec(l) || [0, "0"])[1].replace(/,/g, "")), 0), 5600, "brand lines add up to the total");
+  assert.ok(plain.split("\n").length <= 20, "short: " + plain.split("\n").length + " lines");
+  assert.ok(/Act now/.test(plain) && (plain.match(/^(🚨|🔴|🟠|⚪) /mg) || []).length <= 3, "at most three actions");
+  assert.strictEqual(M.summaryText(D, Mx, found), txt, "short is the default");
+  D.S = Object.assign({}, S, { alerts: Object.assign({}, S.alerts, { sched: { style: "detailed" } }) });
+  assert.ok(/<b>BRANDS<\/b>/.test(M.summaryText(D, Mx, found)), "Detailed = the full report");
+});
+
 /* ---------- alert channels (api/_notify.js) ---------- */
 test("alert channels: webhook hosts, WhatsApp text, levels, one failing channel doesn't stop the others", async () => {
   const N = require("../api/_notify"), DBm = require("../api/_db"), A = require("../api/_alertlib");
@@ -271,6 +286,8 @@ test("alert channels: webhook hosts, WhatsApp text, levels, one failing channel 
   assert.strictEqual(w, "🔴 Nexus CPL & leads · CPL ₹200 vs ₹100 · line3"); assert.ok(!/\n/.test(w));
   assert.ok(N.waText("x".repeat(3000)).length <= 1000);
   assert.ok(N.wants({}, "cpl") && !N.wants({}, "daily") && N.wants({ level: "all" }, "daily") && N.wants({}, "test"));
+  assert.ok(N.wants({ what: ["critical"] }, "critical") && !N.wants({ what: ["critical"] }, "warning") && !N.wants({ what: [] }, "summary") && N.wants({ what: [] }, "test"));
+  assert.ok(N.wants({ what: ["performance"] }, "cpl") && N.wants({ what: ["digest"] }, "ai-digest") && !N.wants({ what: ["daily"] }, "weekly"));
   const S = settings({ alerts: { channels: { wa: { on: true, provider: "aisensy", template: "qa", numbers: "+91 98765 43210" }, hook: { on: true, kind: "slack" }, email: { on: false, to: "a@b.co" } } } });
   const secrets = { alert_wa_key: "k1", alert_webhook_url: "https://hooks.slack.com/services/T/B/x" }, orig = DBm.orgSecret, of = global.fetch, calls = [];
   DBm.orgSecret = async (k) => secrets[k] || "";
@@ -288,6 +305,16 @@ test("alert channels: webhook hosts, WhatsApp text, levels, one failing channel 
     assert.ok(db.state.channels && db.state.channels.wa && db.state.channels.hook.ok, "last result kept for Settings");
     calls.length = 0; r = await N.broadcast(db.fetch, S, "daily", "report");
     assert.strictEqual(r.tried, 0, "reports only go to channels set to 'Alerts and reports'"); assert.strictEqual(calls.length, 0);
+    // summary at most every 2 hours on this channel: the second one within 2 hours is skipped
+    const S2 = settings({ alerts: { channels: { hook: { on: true, kind: "slack", what: ["summary"], summaryEvery: "120" } } } });
+    calls.length = 0; r = await N.broadcast(db.fetch, S2, "summary", "s1"); assert.strictEqual(r.sent, 1);
+    r = await N.broadcast(db.fetch, S2, "summary", "s2"); assert.strictEqual(r.tried, 0); assert.strictEqual(calls.length, 1);
+    db.state.channels.hook.lastSummary = new Date(Date.now() - 121 * 60000).toISOString();
+    r = await N.broadcast(db.fetch, S2, "summary", "s3"); assert.strictEqual(r.sent, 1);
+    // the bot's own id as chat id: a clear message, nothing sent
+    secrets.alert_tg_token = "777:AAbb"; calls.length = 0;
+    r = await N.broadcast(db.fetch, settings({ alerts: { channels: { tg: { on: true, chats: "777" } } } }), "cpl", "x");
+    assert.ok(!r.results.tg.ok && /bot's own id/.test(r.results.tg.err) && calls.length === 0);
     secrets.alert_webhook_url = "https://example.com/hook"; r = await N.broadcast(db.fetch, S, "cpl", "x", "hook");
     assert.ok(!r.results.hook.ok && calls.length === 0, "a non-Slack address is never called");
     // targetOf: channels alone are enough; send() throws only when every channel failed (so the retry box never double-sends)

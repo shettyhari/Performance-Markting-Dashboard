@@ -18,7 +18,7 @@ const GRAPH = "https://graph.facebook.com/" + VER;
 /* ---------- settings ---------- */
 const TH = { cplUp: 30, leadDrop: 40, zeroLeadSpend: 1500, cpqlUp: 40, qlRateDrop: 30, syncMin: 80, stopSpendMin: 1000, budgetDev: 30, abnormalSpend: 60,
   cpmUp: 40, cpcUp: 40, ctrDrop: 30, minSpend: 1000, minLeads: 5, minImpr: 5000, minCrm: 20, minJunkLeads: 8 };
-const SCHED = { every: 30, recapHour: 9, todayHour: -1, weeklyOn: true, weeklyDay: 1, weeklyHour: 10, remindCritical: 2, remindHigh: 6, remindMedium: 24, changeMin: "medium" };
+const SCHED = { every: 30, style: "short", recapHour: 9, todayHour: -1, weeklyOn: true, weeklyDay: 1, weeklyHour: 10, remindCritical: 2, remindHigh: 6, remindMedium: 24, changeMin: "medium" };
 const TH_LABEL = { cplUp: "CPL up by (%)", leadDrop: "Lead volume down by (%)", zeroLeadSpend: "Campaign spend with 0 leads (amount)", cpqlUp: "CPQL up by (%)", qlRateDrop: "QL rate down by (%)",
   syncMin: "Meta leads reaching " + DB.crm() + " below (%)", stopSpendMin: "Campaign stopped: usual daily spend at least (amount)", budgetDev: "Spend off budget by (%)", abnormalSpend: "Spending faster than usual by (%)",
   cpmUp: "CPM up by (%)", cpcUp: "CPC up by (%)", ctrDrop: "CTR down by (%)", minSpend: "Minimum spend to judge (amount)", minLeads: "Minimum leads to judge", minImpr: "Minimum impressions to judge", minCrm: "Minimum CRM leads to judge quality", minJunkLeads: "Minimum CRM leads to detect junk bursts" };
@@ -438,6 +438,36 @@ function reportText(D, Mx, found, opt) {
   return L.join("\n");
 }
 
+/* the short performance summary (the default; "Detailed" in Thresholds & schedule gives reportText): totals, one line per brand,
+   at most three things to act on. Same numbers as reportText: totals = listed brands, unmapped spend disclosed, never added. */
+function reportShort(D, Mx, found) {
+  const W = Mx.W, listed = D.listed, T0 = Mx.total, L = [], MAXB = 6;
+  const b7 = kpi(listed.reduce((o, b) => { const x = W.b7[b]; if (x) ["spend", "leads", "crm", "ql", "imp", "clk"].forEach((m) => { o[m] += +x[m] || 0; }); return o; }, { spend: 0, leads: 0, crm: 0, ql: 0, imp: 0, clk: 0 }));
+  const arrow = (c) => (c === null || !isFinite(c) || Math.abs(c) < 0.05 ? "" : " " + (c > 0 ? "▲" : "▼") + Math.abs(Math.round(c * 100)) + "%");
+  const tc = T0.cpl && b7.cpl ? T0.cpl / b7.cpl - 1 : null;
+  L.push("📊 <b>" + esc(DB.orgName()) + " · " + nowLabel() + "</b>");
+  L.push("💰 <b>" + inr(T0.spend) + "</b> · <b>" + int(T0.leads) + "</b> leads · CPL <b>" + inr(T0.cpl) + "</b>" + arrow(tc) + (tc !== null && Math.abs(tc) >= 0.05 ? " vs 7d" : ""));
+  L.push("📥 " + esc(DB.crm()) + " " + int(T0.crm) + " · QL " + int(T0.ql) + " · CPQL " + inr(T0.cpql));
+  const issues = found.filter((x) => x.severity === "critical" || x.severity === "high").length;
+  L.push(issues ? "⚠️ " + issues + " issue" + (issues > 1 ? "s" : "") + " need attention" : "✅ No urgent issues");
+  if (Mx.outside.spend > 0) L.push("<i>+ " + inr(Mx.outside.spend) + " outside listed brands, not in totals</i>");
+  if (!Mx.recon.ok) L.push("⚠️ Totals check failed: brands " + inr(Mx.recon.brandSum) + " vs total " + inr(Mx.recon.total));
+  const rows = listed.map((b) => ({ b, x: W.today[b] || kpi({}), base: W.b7[b] || kpi({}) })).filter((r) => r.x.spend > 0 || r.x.leads > 0).sort((p, q) => q.x.spend - p.x.spend);
+  if (rows.length) {
+    L.push("", "<b>Brands</b>");
+    rows.slice(0, MAXB).forEach((r) => { const x = r.x, c = x.cpl && r.base.cpl ? x.cpl / r.base.cpl - 1 : null;
+      L.push("• <b>" + esc(r.b) + "</b> " + inr(x.spend) + " · " + int(x.leads) + " lead" + (x.leads === 1 ? "" : "s") + (x.leads ? " · CPL " + inr(x.cpl) + arrow(c) : x.spend ? " 🚫" : "")); });
+    if (rows.length > MAXB) L.push("<i>+" + (rows.length - MAXB) + " more brands on the dashboard</i>");
+  } else L.push("", "No spend yet today.");
+  const top = found.slice().sort((p, q) => (SEV[p.severity] - SEV[q.severity]) || ((q.value || 0) - (p.value || 0))).slice(0, 3);
+  if (top.length) { L.push("", "<b>Act now</b>");
+    top.forEach((x) => L.push(ICON[x.severity] + " " + esc(x.title) + (x.brand ? " · " + esc(x.brand) : ""))); }
+  L.push("", "<i>▲▼ = CPL vs 7-day · details: dashboard › Alerts & Monitoring</i>");
+  return L.join("\n");
+}
+/* the performance summary in the style chosen in Thresholds & schedule */
+const summaryText = (D, Mx, found) => (sched(D.S).style === "detailed" ? reportText(D, Mx, found) : reportShort(D, Mx, found));
+
 /* ---------- 7. weekly / month view (Telegram + dashboard) ---------- */
 function weekly(D) {
   const S = D.S, t = D.today, dow = (new Date(Date.parse(t + "T00:00:00Z")).getUTCDay() + 6) % 7, lastMon = addDays(t, -dow - 7), lastSun = addDays(lastMon, 6), prevMon = addDays(lastMon, -7), prevSun = addDays(lastMon, -1);
@@ -509,7 +539,7 @@ async function run(S, sbFetch, opt) {
   if (!inQuiet(S) || opt.force) {
     const st = (await A.getState(sbFetch, "reports")) || {}, nowMs = Date.now(), changed = {};
     const h = D.hour, dayKey = D.today, wk = weekly(D), wkKey = wk.from;
-    if (opt.force || (sc.every > 0 && (!st.last || nowMs - Date.parse(st.last) >= (sc.every - 3) * 60000))) { await sendSafe(sbFetch, chat, "summary", reportText(D, Mx, found)); changed.last = new Date().toISOString(); out.sent.push("report"); }
+    if (opt.force || (sc.every > 0 && (!st.last || nowMs - Date.parse(st.last) >= (sc.every - 3) * 60000))) { await sendSafe(sbFetch, chat, "summary", summaryText(D, Mx, found)); changed.last = new Date().toISOString(); out.sent.push("report"); }
     if (sc.recapHour >= 0 && h >= sc.recapHour && st.recap !== dayKey && !opt.force) { const rep = await fullDaily(D, found, D.yday); await sendParts(sbFetch, chat, "daily", rep); changed.recap = dayKey; out.sent.push("daily:" + rep.parts.length); }
     if (sc.todayHour >= 0 && h >= sc.todayHour && st.todayFull !== dayKey && !opt.force) { const rep = await fullDaily(D, found, D.today); await sendParts(sbFetch, chat, "daily", rep); changed.todayFull = dayKey; out.sent.push("daily-today:" + rep.parts.length); }
     const dow = (new Date(Date.parse(dayKey + "T00:00:00Z")).getUTCDay() + 6) % 7 + 1;
@@ -518,4 +548,4 @@ async function run(S, sbFetch, opt) {
   }
   return out;
 }
-module.exports = { fullDaily, fullWeekly, sendParts, TH, SCHED, TH_LABEL, thOf, sched, loadData, metrics, feeds, detect, trackIssues, reportText, weekly, weeklyText, run, issueBlock, kpi, sumWin };
+module.exports = { reportShort, summaryText, fullDaily, fullWeekly, sendParts, TH, SCHED, TH_LABEL, thOf, sched, loadData, metrics, feeds, detect, trackIssues, reportText, weekly, weeklyText, run, issueBlock, kpi, sumWin };

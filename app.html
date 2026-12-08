@@ -1273,6 +1273,7 @@ body.side-mini .side-sec{border-top-color:var(--chrome-line)}
 .crm-extra-add{border-style:dashed;background:transparent}
 .crm-extra-h{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}
 .crm-extra-h .linkbtn{margin-left:auto}
+.ch-what{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:4px 14px}.ch-what-i{align-items:flex-start}.ch-what-i input{margin-top:3px}
 .crm-extra-f{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;align-items:center}
 .crm-extra-f input{border:1px solid var(--line);border-radius:var(--r-sm);padding:8px 10px;background:var(--panel);min-width:0}
 /* primary buttons: flat amber with navy text (no gradient) */
@@ -4295,7 +4296,7 @@ function alertsPanel(){
     s2.addEventListener("change", function(){ save(k, +s2.value); }); return el("label", {cls: "field rep-field"}, el("span", {cls: "small", text: label}), s2); };
   box.appendChild(el("div", {cls: "group"}, el("h3", {text: "What to send"}),
     tog("activity", "Ad account changes, checked every 5 minutes: who changed what (budgets, status on/off, new or edited ads, targeting, bids…), from Meta's activity log"),
-    tog("summary", "Performance report (every 30 minutes by default): totals = listed brands, spend, Meta / CRM leads, QL, CPL, CPQL, CTR / CPC / CPM per brand, live campaigns, highlights and the top 3 actions. Schedule, morning recap, weekly report and alert thresholds: Alerts & Monitoring › Thresholds & schedule."),
+    tog("summary", "Performance report (every 30 minutes by default): short by default — totals (listed brands), one line per brand with CPL vs 7 days, and the top 3 actions; choose Detailed for every metric. Schedule, morning recap, weekly report and alert thresholds: Alerts & Monitoring › Thresholds & schedule."),
     el("div", {cls: "small", style: "margin:10px 0 4px;font-weight:600", text: "CPL moves (recorded for Trends › Live CPL updates). Rising CPL, lead drops, zero-lead spend, CRM gaps and account problems come as tracked alerts (Alerts & Monitoring); Telegram gets CPL improvements from here."}),
     tog("cpl7", "Today's CPL vs the brand's last 7 days"), tog("cplYday", "Today's CPL vs yesterday"), tog("cplTarget", "Today's CPL crosses the brand's target CPL (Settings › Report targets)"),
     el("div", {cls: "rep-controls"}, num("pct", "Alert when CPL moves by", 5, 100, "%"), num("minLeads", "Only once a brand has at least", 1, 50, "leads today")),
@@ -4321,6 +4322,12 @@ function alertsPanel(){
    Choices in settings.alerts.channels; tokens only in the vault (alert_tg_token, alert_wa_key, alert_webhook_url); sending in api/_notify.js */
 function chanAdmin(){ return !!(sb.cfg && sb.status === "ready" && sb.role === "admin"); }
 var CH_SECRET = {tg: "alert_tg_token", wa: "alert_wa_key", hook: "alert_webhook_url"};
+/* what a channel can receive (settings.alerts.channels[ch].what; api/_notify.js GROUPS) */
+var CH_WHAT = [["critical", "Critical alerts", "account disabled, payment failed, ads stopped"], ["performance", "Performance alerts", "CPL up, leads down, spend with no leads, CRM gap"],
+  ["resolved", "Resolved notices", "when an alert clears"], ["activity", "Ad account changes", "who changed budgets, status, targeting"],
+  ["summary", "Performance summary", "short update on the schedule below"], ["daily", "Daily report", "full day, every morning"], ["weekly", "Weekly report", "week vs week before"], ["digest", "AI digest", "Ask Qlarity's written summary"]];
+var CH_WHAT_DEF = ["critical", "performance", "resolved", "activity"];
+function chWhat(c){ return Array.isArray(c.what) ? c.what : c.level === "all" ? CH_WHAT.map(function(x){ return x[0]; }) : CH_WHAT_DEF; }
 function alertChannelsCard(){
   var S = state.settings, A = state.alerts || (state.alerts = {}), admin = chanAdmin();
   var C = (S.alerts && S.alerts.channels && typeof S.alerts.channels === "object") ? S.alerts.channels : {};
@@ -4357,14 +4364,21 @@ function alertChannelsCard(){
     return el("div", {cls: "crm-extra"}, el("div", {cls: "crm-extra-h"}, el("label", {cls: "toggle"}, t, el("b", {text: title})),
         el("span", {cls: "pill " + (!on ? "mut" : r && r.ok ? "good" : r ? "bad" : "mut"), text: !on ? "Off" : r && r.ok ? "Working" : r ? "Last send failed" : "On · not tested"}), test),
       r && !r.ok && on ? el("div", {cls: "small", style: "color:var(--bad)", text: new Date(r.at).toLocaleString("en-IN", {day: "numeric", month: "short", hour: "numeric", minute: "2-digit"}) + " · " + r.err}) : null,
-      on ? el("div", {cls: "crm-extra-f"}, field("Send", pick(ch, "level", [["alerts", "Alerts only (critical, performance, account changes, CPL)"], ["all", "Alerts and reports (30-minute, daily, weekly)"]]))) : null,
+      on ? (function(){ var cur = chWhat(c);
+        var boxes = el("div", {cls: "ch-what"}, CH_WHAT.map(function(w){
+          var cb = el("input", {type: "checkbox", checked: cur.indexOf(w[0]) >= 0 ? true : null, disabled: admin ? null : true});
+          cb.addEventListener("change", function(){ var nx = cur.filter(function(x){ return x !== w[0]; }); if (cb.checked) nx.push(w[0]); put(ch, "what", nx); });
+          return el("label", {cls: "toggle ch-what-i"}, cb, el("span", null, el("b", {text: w[1]}), el("span", {cls: "small", text: " · " + w[2]}))); }));
+        var every = cur.indexOf("summary") >= 0 ? field("Performance summary to this channel", pick(ch, "summaryEvery", [["30", "Every time it's sent (schedule)"], ["60", "At most every hour"], ["120", "At most every 2 hours"], ["240", "At most every 4 hours"], ["480", "At most every 8 hours"]])) : null;
+        return el("div", {style: "display:grid;gap:6px"}, el("div", {cls: "small", style: "font-weight:600", text: "Send to this channel"}), boxes,
+          !cur.length ? el("div", {cls: "small", style: "color:var(--bad)", text: "Nothing ticked: this channel gets only tests."}) : null, every ? el("div", {cls: "crm-extra-f"}, every) : null); })() : null,
       on ? body() : null); };
   /* 1. own Telegram bot */
   box.appendChild(card("tg", "Telegram · your own bot", function(){
     var chats = A.tgChats; return el("div", {style: "display:grid;gap:8px"},
       el("div", {cls: "small", text: "Create a bot with @BotFather (/newbot) and paste its token. Then send /start to the bot from each person, or add it to a Telegram group, click Find chats and tick where alerts go."}),
       secret("tg", "Bot token", "123456789:AA…"),
-      field("Chat ids (one per line)", text("tg", "chats", "e.g. 123456789 or -1001234567890 for a group", true), "Groups start with a minus sign."),
+      field("Chat ids (one per line)", text("tg", "chats", "e.g. 123456789 or -1001234567890 for a group", true), "Groups start with a minus sign. Not the bot's own id (the number before the “:” in its token)."),
       admin ? el("div", {cls: "row-add"}, el("button", {cls: "btn ghost", type: "button", onclick: function(){ A.tgChats = {loading: true}; render();
         alertsApi("tg-chats").then(function(d){ A.tgChats = d; }).catch(function(e){ A.tgChats = {err: e.message}; }).then(function(){ render(); }); }}, "Find chats")) : null,
       chats && chats.loading ? el("div", {cls: "small", text: "Looking…"}) : null,
@@ -4632,10 +4646,12 @@ function monSettings(M){
   every.addEventListener("change", function(){ setSc("every", +every.value); });
   var wd = el("select", {disabled: canEdit ? null : true}, [[0, "Off"], [1, "Monday"], [2, "Tuesday"], [3, "Wednesday"], [4, "Thursday"], [5, "Friday"], [6, "Saturday"], [7, "Sunday"]].map(function(o){ return el("option", {value: String(o[0]), selected: (sc.weeklyOn ? +sc.weeklyDay : 0) === o[0] ? true : null, text: o[1]}); }));
   wd.addEventListener("change", function(){ var o = Object.assign({}, AL.sched || {}); o.weeklyOn = +wd.value > 0; if (+wd.value > 0) o.weeklyDay = +wd.value; saveAl({sched: o}); });
+  var style = el("select", {disabled: canEdit ? null : true}, [["short", "Short (totals, one line per brand, top 3 actions)"], ["detailed", "Detailed (every metric, highlights, actions)"]].map(function(o){ return el("option", {value: o[0], selected: (sc.style || "short") === o[0] ? true : null, text: o[1]}); }));
+  style.addEventListener("change", function(){ setSc("style", style.value); });
   var chMin = el("select", {disabled: canEdit ? null : true}, [["high", "High impact only"], ["medium", "Medium and high"], ["low", "Every change"]].map(function(o){ return el("option", {value: o[0], selected: sc.changeMin === o[0] ? true : null, text: o[1]}); }));
   chMin.addEventListener("change", function(){ setSc("changeMin", chMin.value); });
   box.appendChild(el("div", {cls: "group"}, el("h3", {text: "Reports and reminders"}),
-    el("div", {cls: "rep-controls"}, f("Performance report", every), f("Full daily report — yesterday (complete) at", hourSel(sc.recapHour, function(v){ setSc("recapHour", v); })), f("Full daily report — today (partial) at", hourSel(sc.todayHour === undefined ? -1 : sc.todayHour, function(v){ setSc("todayHour", v); })), f("Weekly report on", wd), f("Weekly report at", hourSel(sc.weeklyHour, function(v){ setSc("weeklyHour", v); })), f("Account changes to send", chMin)),
+    el("div", {cls: "rep-controls"}, f("Performance report", every), f("Performance report style", style), f("Full daily report — yesterday (complete) at", hourSel(sc.recapHour, function(v){ setSc("recapHour", v); })), f("Full daily report — today (partial) at", hourSel(sc.todayHour === undefined ? -1 : sc.todayHour, function(v){ setSc("todayHour", v); })), f("Weekly report on", wd), f("Weekly report at", hourSel(sc.weeklyHour, function(v){ setSc("weeklyHour", v); })), f("Account changes to send", chMin)),
     el("div", {cls: "rep-controls"}, f("Remind open critical every (hours)", numIn(sc.remindCritical, "2", function(v){ setSc("remindCritical", v === null ? D.sched.remindCritical : v); })),
       f("Remind open high every (hours)", numIn(sc.remindHigh, "6", function(v){ setSc("remindHigh", v === null ? D.sched.remindHigh : v); })), f("Remind open medium every (hours)", numIn(sc.remindMedium, "24", function(v){ setSc("remindMedium", v === null ? D.sched.remindMedium : v); }))),
     el("div", {cls: "small", text: "An open issue is sent once, then again only if it gets worse, its number changes by 25% or more, or the reminder interval passes (0 = never remind). Acknowledging stops reminders. An issue closes when two checks in a row no longer see it, and a ✅ Resolved message is sent. Quiet hours (Settings › Alerts) hold everything except critical alerts."})));

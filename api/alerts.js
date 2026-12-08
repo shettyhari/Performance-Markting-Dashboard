@@ -112,7 +112,7 @@ async function run(req, res, op, me) {
       const M = require("./_monitor"), D = await M.loadData(S, sbFetch, { noMeta: op === "mon-trends" }), Mx = M.metrics(D), found = M.detect(D, Mx);
       if (op === "mon-trends") return send(res, 200, { weekly: M.weekly(D), errors: D.errors, today: D.today });
       const [dToday, dYday, wk] = await Promise.all([M.fullDaily(D, found, D.today), M.fullDaily(D, found, D.yday), M.fullWeekly(D, found)]);
-      return send(res, 200, { text: M.reportText(D, Mx, found), dailyToday: dToday.parts, dailyYday: dYday.parts, weeklyParts: wk.parts, ids: { today: dToday.id, yday: dYday.id, weekly: wk.id },
+      return send(res, 200, { text: M.summaryText(D, Mx, found), dailyToday: dToday.parts, dailyYday: dYday.parts, weeklyParts: wk.parts, ids: { today: dToday.id, yday: dYday.id, weekly: wk.id },
         issues: found, recon: Mx.recon, outside: Mx.outsideNames, errors: D.errors.concat(D.live.errors || [], D.health.errors || []) });
     }
     if (!T.configured() && (op === "link-start" || op === "link-check")) return send(res, 400, { error: "Telegram isn't set up on this site yet (TELEGRAM_BOT_TOKEN)." });

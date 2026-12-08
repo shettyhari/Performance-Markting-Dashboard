@@ -6,6 +6,10 @@ const DB = require("./_db");
 const T = require("./_tg");
 
 const REPORT_KINDS = { summary: 1, daily: 1, weekly: 1, "ai-digest": 1 };   // "all" also gets these; "alerts" gets the rest
+/* what a channel can receive (ch.what = list of these); without ch.what the old level decides: "alerts" = the first four, "all" = everything */
+const GROUPS = { critical: ["critical"], performance: ["warning", "cpl"], resolved: ["resolved"], activity: ["activity"],
+  summary: ["summary"], daily: ["daily"], weekly: ["weekly"], digest: ["ai-digest"] };
+const GROUP_OF = {}; Object.keys(GROUPS).forEach((g) => GROUPS[g].forEach((k) => { GROUP_OF[k] = g; }));
 const WA_PROVIDERS = { aisensy: "AiSensy", interakt: "Interakt", wati: "WATI" };
 const HOOK_KINDS = { slack: "Slack", gchat: "Google Chat", teams: "Microsoft Teams" };
 
@@ -23,7 +27,11 @@ const list = (v) => (Array.isArray(v) ? v : String(v || "").split(/[\n,;]+/)).ma
 const digits = (v) => String(v || "").replace(/\D+/g, "");
 
 function channelsOf(S) { const c = ((S && S.alerts) || {}).channels; return c && typeof c === "object" ? c : {}; }
-function wants(ch, kind) { if (kind === "test") return true; return (ch.level || "alerts") === "all" || !REPORT_KINDS[kind]; }
+function wants(ch, kind) {
+  if (kind === "test") return true;
+  if (Array.isArray(ch.what)) return !GROUP_OF[kind] || ch.what.indexOf(GROUP_OF[kind]) >= 0;
+  return (ch.level || "alerts") === "all" || !REPORT_KINDS[kind];
+}
 
 async function post(url, body, headers) {
   const r = await fetch(url, { method: "POST", headers: Object.assign({ "content-type": "application/json" }, headers || {}), body: JSON.stringify(body) });
@@ -35,8 +43,9 @@ async function post(url, body, headers) {
 
 /* ---------- senders ---------- */
 async function sendTelegram(ch, html) {
-  const token = await DB.orgSecret("alert_tg_token"), chats = list(ch.chats);
+  const token = await DB.orgSecret("alert_tg_token"), botId = String(token || "").split(":")[0], all = list(ch.chats), chats = all.filter((c) => c !== botId);
   if (!token) throw new Error("no bot token saved");
+  if (all.length && !chats.length) throw new Error("that chat id is the bot's own id (the number before the “:” in its token), and a bot can't message itself. Send /start to the bot from your Telegram, click Find chats and tick your name or group instead.");
   if (!chats.length) throw new Error("no chat id");
   for (const c of chats) await T.send(c, html, token);
   return chats.length;
@@ -103,15 +112,20 @@ const LABEL = { tg: "Telegram (own bot)", wa: "WhatsApp", email: "Email", hook: 
 
 /* send to every channel that is on and wants this kind; returns how many channels took it. Each channel's last result is kept for Settings. */
 async function broadcast(sbFetch, S, kind, html, only) {
-  const C = channelsOf(S), names = Object.keys(SENDERS).filter((k) => C[k] && C[k].on && (!only || only === k) && wants(C[k], kind));
+  const C = channelsOf(S); let names = Object.keys(SENDERS).filter((k) => C[k] && C[k].on && (!only || only === k) && wants(C[k], kind));
+  if (!names.length) return { sent: 0, tried: 0, results: {} };
+  let prev = {}; try { const r = await sbFetch("alert_state?k=eq.channels&select=v"); prev = (r && r[0] && r[0].v) || {}; } catch (e) {}
+  /* a channel may take the performance summary less often than the schedule sends it (ch.summaryEvery minutes) */
+  if (kind === "summary" && !only) names = names.filter((k) => { const ev = +C[k].summaryEvery || 0, last = prev[k] && prev[k].lastSummary;
+    return !(ev > 30 && last && Date.now() - Date.parse(last) < (ev - 3) * 60000); });
   if (!names.length) return { sent: 0, tried: 0, results: {} };
   const results = {}; let sent = 0;
   for (const k of names) {
-    try { await SENDERS[k](C[k], html, kind); results[k] = { ok: true, at: new Date().toISOString() }; sent++; }
-    catch (e) { results[k] = { ok: false, at: new Date().toISOString(), err: String((e && e.message) || e).slice(0, 300) }; }
+    const was = prev[k] && prev[k].lastSummary ? { lastSummary: prev[k].lastSummary } : {};
+    try { await SENDERS[k](C[k], html, kind); results[k] = Object.assign(was, { ok: true, at: new Date().toISOString() }, kind === "summary" ? { lastSummary: new Date().toISOString() } : {}); sent++; }
+    catch (e) { results[k] = Object.assign(was, { ok: false, at: new Date().toISOString(), err: String((e && e.message) || e).slice(0, 300) }); }
   }
   try {
-    const r = await sbFetch("alert_state?k=eq.channels&select=v"), prev = (r && r[0] && r[0].v) || {};
     await sbFetch("alert_state?on_conflict=k", { method: "POST", headers: { prefer: "resolution=merge-duplicates,return=minimal" },
       body: JSON.stringify([{ k: "channels", v: Object.assign({}, prev, results), updated_at: new Date().toISOString() }]) });
   } catch (e) { /* status only */ }
@@ -124,8 +138,8 @@ async function botChats() {
   const token = await DB.orgSecret("alert_tg_token"); if (!token) throw new Error("Save the bot token first.");
   const me = await T.tg("getMe", {}, token), ups = await T.tg("getUpdates", { limit: 100, allowed_updates: ["message", "my_chat_member", "channel_post"] }, token).catch((e) => { throw new Error(/webhook/i.test(e.message) ? "This bot already has a webhook, so its chats can't be listed here: type the chat id instead." : e.message); });
   const seen = {};
-  (ups || []).forEach((u) => { const c = (u.message || u.channel_post || u.my_chat_member || {}).chat; if (c && c.id !== undefined) seen[c.id] = { id: String(c.id), type: c.type, name: c.title || [c.first_name, c.last_name].filter(Boolean).join(" ") || c.username || String(c.id) }; });
+  (ups || []).forEach((u) => { const c = (u.message || u.channel_post || u.my_chat_member || {}).chat; if (c && c.id !== undefined && String(c.id) !== String(me.id)) seen[c.id] = { id: String(c.id), type: c.type, name: c.title || [c.first_name, c.last_name].filter(Boolean).join(" ") || c.username || String(c.id) }; });
   return { bot: me.username, chats: Object.keys(seen).map((k) => seen[k]) };
 }
 
-module.exports = { hookAllowed, broadcast, anyOn, channelsOf, botChats, plain, waText, wants, LABEL, WA_PROVIDERS, HOOK_KINDS, REPORT_KINDS };
+module.exports = { hookAllowed, broadcast, anyOn, channelsOf, botChats, plain, waText, wants, LABEL, WA_PROVIDERS, HOOK_KINDS, REPORT_KINDS, GROUPS };
