@@ -257,6 +257,47 @@ test("reach only where it can't double-count: one dedicated ad account whose spe
   global.__acctSpend = {};
 });
 
+/* ---------- alert channels (api/_notify.js) ---------- */
+test("alert channels: webhook hosts, WhatsApp text, levels, one failing channel doesn't stop the others", async () => {
+  const N = require("../api/_notify"), DBm = require("../api/_db"), A = require("../api/_alertlib");
+  assert.ok(N.hookAllowed("https://hooks.slack.com/services/T/B/x", "slack"));
+  assert.ok(!N.hookAllowed("http://hooks.slack.com/services/T/B/x", "slack"), "https only");
+  assert.ok(!N.hookAllowed("https://hooks.slack.com.evil.example/x", "slack"));
+  assert.ok(!N.hookAllowed("https://169.254.169.254/latest", "teams"));
+  assert.ok(N.hookAllowed("https://chat.googleapis.com/v1/spaces/x/messages?key=k", "gchat"));
+  assert.ok(N.hookAllowed("https://prod-1.westus.logic.azure.com/workflows/x", "teams"));
+  assert.ok(!N.hookAllowed("https://chat.googleapis.com/x", "slack"), "a host only for its own service");
+  const w = N.waText("🔴 <b>Nexus</b> CPL &amp; leads\n\n  CPL ₹200   vs ₹100\nline3");
+  assert.strictEqual(w, "🔴 Nexus CPL & leads · CPL ₹200 vs ₹100 · line3"); assert.ok(!/\n/.test(w));
+  assert.ok(N.waText("x".repeat(3000)).length <= 1000);
+  assert.ok(N.wants({}, "cpl") && !N.wants({}, "daily") && N.wants({ level: "all" }, "daily") && N.wants({}, "test"));
+  const S = settings({ alerts: { channels: { wa: { on: true, provider: "aisensy", template: "qa", numbers: "+91 98765 43210" }, hook: { on: true, kind: "slack" }, email: { on: false, to: "a@b.co" } } } });
+  const secrets = { alert_wa_key: "k1", alert_webhook_url: "https://hooks.slack.com/services/T/B/x" }, orig = DBm.orgSecret, of = global.fetch, calls = [];
+  DBm.orgSecret = async (k) => secrets[k] || "";
+  global.fetch = async (url, opt) => { calls.push([url, JSON.parse(opt.body)]);
+    if (url.indexOf("aisensy") >= 0) return { ok: false, status: 401, text: async () => "invalid apiKey" };
+    return { ok: true, status: 200, text: async () => "ok" }; };
+  try {
+    const db = fakeDb(fixture());
+    let r = await N.broadcast(db.fetch, S, "cpl", "<b>CPL</b> up");
+    assert.strictEqual(r.sent, 1); assert.strictEqual(r.tried, 2);
+    assert.ok(!r.results.wa.ok && /401/.test(r.results.wa.err)); assert.ok(r.results.hook.ok);
+    const wa = calls.find((c) => c[0].indexOf("aisensy") >= 0)[1];
+    assert.strictEqual(wa.destination, "919876543210"); assert.deepStrictEqual(wa.templateParams, ["CPL up"]); assert.strictEqual(wa.campaignName, "qa");
+    assert.deepStrictEqual(calls.find((c) => c[0].indexOf("slack") >= 0)[1], { text: "CPL up" });
+    assert.ok(db.state.channels && db.state.channels.wa && db.state.channels.hook.ok, "last result kept for Settings");
+    calls.length = 0; r = await N.broadcast(db.fetch, S, "daily", "report");
+    assert.strictEqual(r.tried, 0, "reports only go to channels set to 'Alerts and reports'"); assert.strictEqual(calls.length, 0);
+    secrets.alert_webhook_url = "https://example.com/hook"; r = await N.broadcast(db.fetch, S, "cpl", "x", "hook");
+    assert.ok(!r.results.hook.ok && calls.length === 0, "a non-Slack address is never called");
+    // targetOf: channels alone are enough; send() throws only when every channel failed (so the retry box never double-sends)
+    db.state.telegram = null;   // no shared-bot chat linked: the channels alone decide
+    const t = await A.targetOf(db.fetch, settings({ alerts: { channels: { wa: S.alerts.channels.wa } } }));
+    assert.ok(t && !t.chat); await assert.rejects(t.send("cpl", "x"), /401/);
+    assert.strictEqual(await A.targetOf(db.fetch, settings()), null, "nothing connected: nowhere to send");
+  } finally { DBm.orgSecret = orig; global.fetch = of; }
+});
+
 (async () => {
   const DB = require("../api/_db"), ORG = { id: "00000000-0000-4000-8000-000000000001", name: "Test Co", crm_name: "TeleCRM", currency: "INR", tz_offset_min: 330 };
   for (const [name, fn] of tests) { try { await DB.withOrg(ORG, fn); passed++; console.log("✓ " + name); } catch (e) { console.log("✗ " + name + "\n  " + (e && e.stack || e)); process.exitCode = 1; } }

@@ -1,11 +1,13 @@
 // Alerts (Settings › Alerts): connect the one person in a workspace who gets Telegram alerts, send a test, send an update now, list recent alerts.
 //   GET /api/alerts?op=status | link-start | link-check | unlink | test | run&what=summary|activity|daily|daily-yesterday|weekly | log | activity&days=7 | activity-sync | cpl | insights
 //   Alerts & Monitoring: mon | mon-history | mon-preview | mon-trends | mon-ack&key=…&note=…&resolve=1|reopen=1
+//   Alert channels (admins): channel-status | channel-test&ch=tg|wa|email|hook | tg-chats   (api/_notify.js; tokens only in the vault)
 //   POST /api/alerts?op=tg-webhook   Telegram → us (one shared bot for every workspace; checked with the secret token header)
 // Platform env: TELEGRAM_BOT_TOKEN (one bot), APP_URL (optional; the site address Telegram calls back). The workspace's Meta token comes from its settings.
 const D = require("./_db");
 const T = require("./_tg");
 const A = require("./_alertlib");
+const N = require("./_notify");
 const send = D.send, sbFetch = D.sbFetch;
 const hookSecret = () => D.sha256("tg-webhook|" + (process.env.TELEGRAM_BOT_TOKEN || "")).slice(0, 48);
 /* who sees and runs alerts in this workspace: the person chosen in Settings › Alerts › recipient; until one is chosen, any admin */
@@ -44,6 +46,19 @@ async function run(req, res, op, me) {
   try {
     const S = await D.orgSettings();
     const rec = isRecipient(S, me);
+    /* alert channels (Settings › Alerts › More ways to get alerts): workspace admins set them up, recipient or not */
+    if (op === "channel-status" || op === "channel-test" || op === "tg-chats") {
+      if (me.role !== "admin") return send(res, 403, { error: "Only workspace admins can set up alert channels." });
+      if (op === "tg-chats") { try { return send(res, 200, await N.botChats()); } catch (e) { return send(res, 400, { error: e.message }); } }
+      if (op === "channel-test") {
+        const ch = String(req.query.ch || ""); if (!N.LABEL[ch]) return send(res, 400, { error: "Unknown channel" });
+        const C = N.channelsOf(S); if (!C[ch] || !C[ch].on) return send(res, 400, { error: "Switch " + N.LABEL[ch] + " on and save first." });
+        const r = await N.broadcast(sbFetch, S, "test", "👋 <b>Test from the " + T.esc(D.orgName()) + " dashboard</b>\nSent by " + T.esc(me.email) + " to check " + N.LABEL[ch] + ". Alerts will arrive here.", ch);
+        const x = r.results[ch] || {}; return send(res, x.ok ? 200 : 400, x.ok ? { ok: true } : { error: N.LABEL[ch] + ": " + (x.err || "not sent") });
+      }
+      const st = (await A.getState(sbFetch, "channels").catch(() => null)) || {};
+      return send(res, 200, { results: st, mail: require("./_mail").configured() });
+    }
     // everything about alerts is visible to the recipient's own login only
     if (!rec) return send(res, op === "status" ? 200 : 403, op === "status" ? { isRecipient: false } : { error: "Alerts are private to the alert recipient." });
     if (op === "status") {
@@ -100,7 +115,7 @@ async function run(req, res, op, me) {
       return send(res, 200, { text: M.reportText(D, Mx, found), dailyToday: dToday.parts, dailyYday: dYday.parts, weeklyParts: wk.parts, ids: { today: dToday.id, yday: dYday.id, weekly: wk.id },
         issues: found, recon: Mx.recon, outside: Mx.outsideNames, errors: D.errors.concat(D.live.errors || [], D.health.errors || []) });
     }
-    if (!T.configured()) return send(res, 400, { error: "Telegram isn't set up on this site yet (TELEGRAM_BOT_TOKEN)." });
+    if (!T.configured() && (op === "link-start" || op === "link-check")) return send(res, 400, { error: "Telegram isn't set up on this site yet (TELEGRAM_BOT_TOKEN)." });
     if (op === "link-start") {
       const bot = (await T.tg("getMe")).username, code = D.sha256(Math.random() + "|" + Date.now()).slice(0, 18);
       const hook = D.appUrl(req) + "/api/alerts?op=tg-webhook", info = await T.tg("getWebhookInfo").catch(() => ({}));
@@ -117,15 +132,15 @@ async function run(req, res, op, me) {
     }
     if (op === "unlink") { await A.setState(sbFetch, "telegram", null); return send(res, 200, { ok: true }); }
     if (op === "test") {
-      const ok = await A.deliver(sbFetch, "test", "👋 Test from the " + T.esc(D.orgName()) + " dashboard (" + T.esc(me.email) + "). Alerts are working."); return send(res, ok ? 200 : 400, ok ? { ok } : { error: "Telegram isn't connected yet." }); }
+      const ok = await A.deliver(sbFetch, "test", "👋 Test from the " + T.esc(D.orgName()) + " dashboard (" + T.esc(me.email) + "). Alerts are working."); return send(res, ok ? 200 : 400, ok ? { ok } : { error: "No alert channel is connected yet." }); }
     if (op === "run") {
       const what = String(req.query.what || "summary");
       if (what === "activity") return send(res, 200, await A.runActivity(S, sbFetch, { force: true }));
       if (what === "weekly" || what === "daily" || what === "daily-yesterday") {   // full brand-wise report now, in numbered parts
-        const M = require("./_monitor"), chat = await A.chatOf(sbFetch); if (!chat) return send(res, 400, { error: "Telegram isn't connected yet." });
+        const M = require("./_monitor"), chat = await A.targetOf(sbFetch, S); if (!chat) return send(res, 400, { error: "No alert channel is connected yet." });
         const Dd = await M.loadData(S, sbFetch), found = M.detect(Dd, M.metrics(Dd));
         const rep = what === "weekly" ? await M.fullWeekly(Dd, found) : await M.fullDaily(Dd, found, what === "daily" ? Dd.today : Dd.yday);
-        const ok = await M.sendParts(sbFetch, chat.chat_id, what === "weekly" ? "weekly" : "daily", rep);
+        const ok = await M.sendParts(sbFetch, chat, what === "weekly" ? "weekly" : "daily", rep);
         return send(res, 200, { sent: [what + ":" + rep.parts.length + " parts"], id: rep.id, delivered: ok }); }
       try { return send(res, 200, await require("./_monitor").run(S, sbFetch, { force: true })); }
       catch (e) { return send(res, 200, Object.assign({ monitorError: e.message }, await A.runSummary(S, sbFetch, { force: true }))); } }
