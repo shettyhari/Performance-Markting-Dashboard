@@ -6,7 +6,7 @@
 const D = require("./_db");
 const U = require("./_suite");
 const VID = /^[a-z0-9]{12,40}$/i;
-const KINDS = { page: 1, touch: 1, form: 1, whatsapp: 1 };
+const KINDS = { page: 1, touch: 1, form: 1, whatsapp: 1, call: 1 };
 const cut = (v, n) => U.clean(v).slice(0, n || 200);
 const cache = {};   // public id → { t, org, S } for 5 minutes, so every page view doesn't read the workspace twice
 
@@ -45,11 +45,11 @@ module.exports = D.logged("collect", async function handler(req, res) {
       const row = Object.assign({ vid: String(b.v), kind: b.k, host, path: cut(b.p, 300), brand: cut(b.b, 80), mobile: typeof b.m === "boolean" ? b.m : null,
         channel: b.k === "touch" ? U.channelOf(Object.assign({ customChannels: custom }, t)) : "" }, t);
       await D.sbFetch("web_events", { method: "POST", headers: { prefer: "return=minimal" }, body: JSON.stringify([row]) });
-      if (b.k === "form") {
+      if (b.k === "form" || (b.k === "call" && b.ph)) {
         await D.orgSettings();   // phone country code for hashing
         const ids = [];
         const ph = U.phHash(b.ph); if (ph) ids.push({ vid: row.vid, key_type: "ph", key_hash: ph });
-        const em = U.emHash(b.em); if (em) ids.push({ vid: row.vid, key_type: "em", key_hash: em });
+        const em = b.k === "form" ? U.emHash(b.em) : ""; if (em) ids.push({ vid: row.vid, key_type: "em", key_hash: em });
         if (ids.length) await D.sbFetch("web_identities", { method: "POST", headers: { prefer: "resolution=ignore-duplicates,return=minimal" }, body: JSON.stringify(ids) });
       }
       return D.send(res, 200, { ok: true }, cors);

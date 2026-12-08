@@ -84,6 +84,7 @@ const server = http.createServer((req, res) => {
     else if (endpoint === "crm-cron") { endpoint = "crm"; if (!query.op) query.op = "cron"; }
     else if (endpoint === "google-cron") { endpoint = "google"; if (!query.op) query.op = "cron"; }
     else if (endpoint === "meta-cron") { endpoint = "meta"; if (!query.op) query.op = "cron"; }
+    else if (endpoint === "mcp") { endpoint = "suite"; if (!query.op) query.op = "mcp"; }
     const apiFile = path.join(__dirname, "api", endpoint + ".js");
     if (fs.existsSync(apiFile)) {
       let bodyData = "";

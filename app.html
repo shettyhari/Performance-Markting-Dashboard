@@ -4242,7 +4242,7 @@ function gadsPanel(){
   return box;
 }
 /* ================= Settings › Alerts (Telegram) ================= */
-var ALERT_DEF = {activity: true, summary: true, cpl7: true, cplYday: true, cplTarget: true, pct: 20, minLeads: 3, quietFrom: 23, quietTo: 8, activityInQuiet: true, recipient: ""};
+var ALERT_DEF = {activity: true, summary: true, cpl7: true, cplYday: true, cplTarget: true, pct: 20, minLeads: 3, quietFrom: 23, quietTo: 8, activityInQuiet: true, recipient: "", slaEnabled: false, slaMinutes: 15};
 /* only the alert recipient's own login sees anything about alerts (Settings › Alerts, its History lines) */
 function alertsAllowed(){ var e = String(sb.email || "").toLowerCase(), r = String(((state.settings || {}).alerts || {}).recipient || "").toLowerCase().trim();
   return !!(sb.cfg && sb.status === "ready" && e && (r ? e === r : sb.role === "admin")); }   /* no recipient chosen yet: admins */
@@ -4285,11 +4285,12 @@ function alertsPanel(){
     if (A.msg) tgCard.appendChild(el("div", {cls: "msg " + (A.msg.kind === "err" ? "err" : A.msg.kind === "warn" ? "warn" : "ok"), text: A.msg.text}));
   }
   box.appendChild(tgCard);
+  box.appendChild(alertChannelsCard());
   /* 2. what to send */
   var tog = function(k, label){ var i = el("input", {type: "checkbox", checked: C[k] ? true : null, disabled: canEdit ? null : true}); i.addEventListener("change", function(){ save(k, i.checked); });
     return el("label", {cls: "toggle"}, i, el("span", {text: label})); };
-  var num = function(k, label, min, max, suffix){ var i = el("input", {type: "number", min: String(min), max: String(max), value: String(C[k]), disabled: canEdit ? null : true, style: "width:90px"});
-    i.addEventListener("change", function(){ var v = Math.max(min, Math.min(max, Number(i.value) || C[k])); i.value = v; save(k, v); }); return el("label", {cls: "field rep-field"}, el("span", {cls: "small", text: label}), el("span", null, i, suffix ? " " + suffix : "")); };
+  var num = function(k, label, min, max, suffix){ var cur = (C[k] === undefined || C[k] === null || C[k] === "") ? ALERT_DEF[k] : C[k]; var i = el("input", {type: "number", min: String(min), max: String(max), value: String(cur), disabled: canEdit ? null : true, style: "width:90px"});
+    i.addEventListener("change", function(){ var v = Math.max(min, Math.min(max, Number(i.value) || cur)); i.value = v; save(k, v); }); return el("label", {cls: "field rep-field"}, el("span", {cls: "small", text: label}), el("span", null, i, suffix ? " " + suffix : "")); };
   var hours = function(k, label){ var s2 = el("select", {disabled: canEdit ? null : true}, Array.from({length: 24}, function(_, h){ return el("option", {value: String(h), selected: +C[k] === h ? true : null, text: (h % 12 || 12) + ":00 " + (h < 12 ? "am" : "pm")}); }));
     s2.addEventListener("change", function(){ save(k, +s2.value); }); return el("label", {cls: "field rep-field"}, el("span", {cls: "small", text: label}), s2); };
   box.appendChild(el("div", {cls: "group"}, el("h3", {text: "What to send"}),
@@ -4297,7 +4298,10 @@ function alertsPanel(){
     tog("summary", "Performance report (every 30 minutes by default): totals = listed brands, spend, Meta / CRM leads, QL, CPL, CPQL, CTR / CPC / CPM per brand, live campaigns, highlights and the top 3 actions. Schedule, morning recap, weekly report and alert thresholds: Alerts & Monitoring › Thresholds & schedule."),
     el("div", {cls: "small", style: "margin:10px 0 4px;font-weight:600", text: "CPL moves (recorded for Trends › Live CPL updates). Rising CPL, lead drops, zero-lead spend, CRM gaps and account problems come as tracked alerts (Alerts & Monitoring); Telegram gets CPL improvements from here."}),
     tog("cpl7", "Today's CPL vs the brand's last 7 days"), tog("cplYday", "Today's CPL vs yesterday"), tog("cplTarget", "Today's CPL crosses the brand's target CPL (Settings › Report targets)"),
-    el("div", {cls: "rep-controls"}, num("pct", "Alert when CPL moves by", 5, 100, "%"), num("minLeads", "Only once a brand has at least", 1, 50, "leads today"))));
+    el("div", {cls: "rep-controls"}, num("pct", "Alert when CPL moves by", 5, 100, "%"), num("minLeads", "Only once a brand has at least", 1, 50, "leads today")),
+    el("div", {cls: "small", style: "margin:10px 0 4px;font-weight:600", text: "Speed-to-Lead SLA"}),
+    tog("slaEnabled", "Alert on untouched leads (Speed-to-Lead SLA)"),
+    el("div", {cls: "rep-controls"}, num("slaMinutes", "Alert if uncalled after (minutes)", 1, 1440, ""))));
   box.appendChild(el("div", {cls: "group"}, el("h3", {text: "Quiet hours"}),
     el("div", {cls: "small", text: "No updates or CPL alerts between these times (India time). Set both the same to never pause."}),
     el("div", {cls: "rep-controls"}, hours("quietFrom", "From"), hours("quietTo", "To")),
@@ -4311,6 +4315,95 @@ function alertsPanel(){
   if (A.log && A.log.length){ var ul = el("ul", {cls: "hist-lines"});
     A.log.forEach(function(l){ var txt = String(l.text).replace(/<[^>]+>/g, "").replace(/\n+/g, " · "); ul.appendChild(el("li", null, el("span", {cls: "hist-old", style: "text-decoration:none", text: new Date(l.at).toLocaleString("en-IN", {day: "numeric", month: "short", hour: "numeric", minute: "2-digit"}) + " · " + l.kind + " · "}), el("span", {text: txt.length > 220 ? txt.slice(0, 217) + "…" : txt}))); });
     box.appendChild(el("div", {cls: "group"}, el("h3", {text: "Last alerts sent"}), ul)); }
+  return box;
+}
+/* ================= More ways to get alerts (admins): own Telegram bot, WhatsApp (AiSensy / Interakt / WATI), email, Slack / Google Chat / Teams =================
+   Choices in settings.alerts.channels; tokens only in the vault (alert_tg_token, alert_wa_key, alert_webhook_url); sending in api/_notify.js */
+function chanAdmin(){ return !!(sb.cfg && sb.status === "ready" && sb.role === "admin"); }
+var CH_SECRET = {tg: "alert_tg_token", wa: "alert_wa_key", hook: "alert_webhook_url"};
+function alertChannelsCard(){
+  var S = state.settings, A = state.alerts || (state.alerts = {}), admin = chanAdmin();
+  var C = (S.alerts && S.alerts.channels && typeof S.alerts.channels === "object") ? S.alerts.channels : {};
+  var put = function(ch, k, v){ var all = Object.assign({}, C), one = Object.assign({}, all[ch] || {}); one[k] = v; all[ch] = one;
+    S.alerts = Object.assign({}, S.alerts || {}, {channels: all}); provSave(); render(); };
+  if (admin && !A.chLoaded && !A.chLoading){ A.chLoading = true;
+    Promise.all([sb.client.from("org_secrets").select("key,last4,updated_at").then(function(r){ A.chSecrets = {}; (r.data || []).forEach(function(x){ A.chSecrets[x.key] = x; }); }),
+      alertsApi("channel-status").then(function(d){ A.chStatus = d; }).catch(function(e){ A.chStatus = {err: e.message === "NOAPI" ? "Channels are set up on the live dashboard." : e.message}; })])
+      .then(function(){ A.chLoading = false; A.chLoaded = true; if (state.tab === "settings") render(); }); }
+  var St = A.chStatus || {}, R = St.results || {}, sec = A.chSecrets || {};
+  var box = el("div", {cls: "group", id: "alert-channels"}, el("h3", {text: "More ways to get alerts"}),
+    el("div", {cls: "small", text: "Send the same alerts to your own Telegram bot or group, WhatsApp numbers, email addresses or a Slack / Google Chat / Teams channel, beside the Telegram chat above. " +
+      "Tokens are kept encrypted in the database vault; nobody can read them back here. " + (admin ? "Only workspace admins can change these." : "Only workspace admins can change these; ask one of them.")}));
+  if (St.err) box.appendChild(el("div", {cls: "msg warn", text: St.err}));
+  var field = function(label, node, hint){ return el("label", {cls: "field"}, el("span", {cls: "small", style: "font-weight:600", text: label}), node, hint ? el("span", {cls: "small", text: hint}) : null); };
+  var text = function(ch, k, ph, area){ var cur = (C[ch] || {})[k] || "";
+    var i = area ? el("textarea", {rows: 2, placeholder: ph, disabled: admin ? null : true}, Array.isArray(cur) ? cur.join("\n") : cur) : el("input", {type: "text", value: cur, placeholder: ph, disabled: admin ? null : true});
+    i.addEventListener("change", function(){ put(ch, k, i.value.trim()); }); return i; };
+  var pick = function(ch, k, opts){ var cur = (C[ch] || {})[k] || opts[0][0];
+    var s2 = el("select", {disabled: admin ? null : true}, opts.map(function(o){ return el("option", {value: o[0], selected: o[0] === cur ? true : null, text: o[1]}); }));
+    s2.addEventListener("change", function(){ put(ch, k, s2.value); }); return s2; };
+  var secret = function(ch, label, ph){ var key = CH_SECRET[ch], cur = sec[key];
+    var i = el("input", {type: "password", autocomplete: "off", placeholder: cur ? "Saved · ends …" + cur.last4 : ph, disabled: admin ? null : true, "aria-label": label});
+    var go = function(v){ sb.client.rpc("set_org_secret", {p_key: key, p_value: v}).then(function(r){ if (r && r.error) throw r.error; i.value = ""; A.chLoaded = false; toast(v ? label + " saved" : label + " removed"); render(); })
+      .catch(function(e){ toast("Not saved: " + (e.message || e) + (/Unknown token|check constraint/i.test(e.message || "") ? " (the database needs updating: re-run ec2/setup.sh on the database server)" : "")); }); };
+    return field(label, el("div", {style: "display:flex;gap:8px;flex-wrap:wrap;align-items:center"}, i,
+      admin ? el("button", {cls: "btn ghost", type: "button", onclick: function(){ if (!i.value.trim()){ toast("Paste the " + label.toLowerCase() + " first."); return; } go(i.value.trim()); }}, cur ? "Replace" : "Save") : null,
+      admin && cur ? el("button", {cls: "linkbtn", type: "button", onclick: function(){ go(""); }}, "Remove") : null)); };
+  var card = function(ch, title, body){ var c = C[ch] || {}, on = !!c.on, r = R[ch];
+    var t = el("input", {type: "checkbox", checked: on ? true : null, disabled: admin ? null : true}); t.addEventListener("change", function(){ put(ch, "on", t.checked); });
+    var test = admin && on ? el("button", {cls: "btn ghost", type: "button", disabled: A.chTesting === ch ? true : null, onclick: function(){ A.chTesting = ch; render();
+      alertsApi("channel-test", {ch: ch}).then(function(){ toast("Test sent: check " + title); }).catch(function(e){ toast(e.message); })
+        .then(function(){ A.chTesting = null; A.chLoaded = false; render(); }); }}, A.chTesting === ch ? "Sending…" : "Send test") : null;
+    return el("div", {cls: "crm-extra"}, el("div", {cls: "crm-extra-h"}, el("label", {cls: "toggle"}, t, el("b", {text: title})),
+        el("span", {cls: "pill " + (!on ? "mut" : r && r.ok ? "good" : r ? "bad" : "mut"), text: !on ? "Off" : r && r.ok ? "Working" : r ? "Last send failed" : "On · not tested"}), test),
+      r && !r.ok && on ? el("div", {cls: "small", style: "color:var(--bad)", text: new Date(r.at).toLocaleString("en-IN", {day: "numeric", month: "short", hour: "numeric", minute: "2-digit"}) + " · " + r.err}) : null,
+      on ? el("div", {cls: "crm-extra-f"}, field("Send", pick(ch, "level", [["alerts", "Alerts only (critical, performance, account changes, CPL)"], ["all", "Alerts and reports (30-minute, daily, weekly)"]]))) : null,
+      on ? body() : null); };
+  /* 1. own Telegram bot */
+  box.appendChild(card("tg", "Telegram · your own bot", function(){
+    var chats = A.tgChats; return el("div", {style: "display:grid;gap:8px"},
+      el("div", {cls: "small", text: "Create a bot with @BotFather (/newbot) and paste its token. Then send /start to the bot from each person, or add it to a Telegram group, click Find chats and tick where alerts go."}),
+      secret("tg", "Bot token", "123456789:AA…"),
+      field("Chat ids (one per line)", text("tg", "chats", "e.g. 123456789 or -1001234567890 for a group", true), "Groups start with a minus sign."),
+      admin ? el("div", {cls: "row-add"}, el("button", {cls: "btn ghost", type: "button", onclick: function(){ A.tgChats = {loading: true}; render();
+        alertsApi("tg-chats").then(function(d){ A.tgChats = d; }).catch(function(e){ A.tgChats = {err: e.message}; }).then(function(){ render(); }); }}, "Find chats")) : null,
+      chats && chats.loading ? el("div", {cls: "small", text: "Looking…"}) : null,
+      chats && chats.err ? el("div", {cls: "msg err", text: chats.err}) : null,
+      chats && chats.chats ? (chats.chats.length ? el("div", {style: "display:grid;gap:4px"}, el("div", {cls: "small", text: "Chats that wrote to @" + chats.bot + " lately:"}), chats.chats.map(function(c){
+          var have = String((C.tg || {}).chats || "").split(/[\n,;]+/).map(function(x){ return x.trim(); }), on = have.indexOf(c.id) >= 0;
+          var cb = el("input", {type: "checkbox", checked: on ? true : null}); cb.addEventListener("change", function(){ var nx = have.filter(function(x){ return x && x !== c.id; }); if (cb.checked) nx.push(c.id); put("tg", "chats", nx.join("\n")); });
+          return el("label", {cls: "toggle"}, cb, el("span", {text: c.name + " · " + c.type + " · " + c.id})); }))
+        : el("div", {cls: "small", text: "No chats yet: send /start to @" + chats.bot + " (or add it to a group and send a message there), then click Find chats again."})) : null); }));
+  /* 2. WhatsApp */
+  box.appendChild(card("wa", "WhatsApp", function(){
+    var p = (C.wa || {}).provider || "aisensy";
+    var how = {aisensy: "AiSensy: Manage › API Key for the key. Create a template with one variable ({{1}}) and an API campaign from it, set it Live; the campaign name goes below.",
+      interakt: "Interakt: Settings › Developer Setting for the API key. Create and get approved a template whose body has one variable ({{1}}); its code name goes below.",
+      wati: "WATI: API Docs page for the access token and your API endpoint (https://…wati.io/…). Create an approved template with one variable; its name and the variable's name go below."}[p];
+    return el("div", {style: "display:grid;gap:8px"},
+      el("div", {cls: "small", text: "WhatsApp lets businesses start a chat only with a template Meta approved. Each alert goes into the template's one variable as a single line (up to 1,000 characters). Every message is charged by WhatsApp / your provider: “Alerts only” keeps it to the important ones."}),
+      el("div", {cls: "crm-extra-f"}, field("Provider", pick("wa", "provider", [["aisensy", "AiSensy"], ["interakt", "Interakt"], ["wati", "WATI"]])),
+        field(p === "aisensy" ? "API campaign name" : "Template name", text("wa", "template", p === "aisensy" ? "e.g. qlarity_alerts" : "e.g. qlarity_alert")),
+        p === "interakt" ? field("Template language code", text("wa", "lang", "en")) : null,
+        p === "interakt" ? field("Country code", text("wa", "countryCode", "91")) : null,
+        p === "wati" ? field("API endpoint", text("wa", "endpoint", "https://live-mt-server.wati.io/123456")) : null,
+        p === "wati" ? field("Variable name", text("wa", "param", "1")) : null),
+      el("div", {cls: "small", text: how}),
+      secret("wa", "API key / token", "Paste from your provider"),
+      field("WhatsApp numbers (one per line, with country code)", text("wa", "numbers", "e.g. 919876543210", true))); }));
+  /* 3. email */
+  box.appendChild(card("email", "Email", function(){
+    return el("div", {style: "display:grid;gap:8px"},
+      St.mail === false ? el("div", {cls: "msg warn", text: "Email isn't set up on this site yet (SMTP settings): whoever runs the site adds them, then this works."}) : null,
+      field("Send to (one address per line)", text("email", "to", "e.g. marketing@yourcompany.com", true), "Sent from the site's own address, the same one as sign-up emails.")); }));
+  /* 4. Slack / Google Chat / Teams */
+  box.appendChild(card("hook", "Slack / Google Chat / Microsoft Teams", function(){
+    var k = (C.hook || {}).kind || "slack";
+    var how = {slack: "Slack: create an app › Incoming Webhooks › Add New Webhook to Workspace, pick the channel, copy the https://hooks.slack.com/… address.",
+      gchat: "Google Chat: open the space › Apps & integrations › Webhooks › Add webhook, copy the https://chat.googleapis.com/… address.",
+      teams: "Teams: in the channel, Workflows › “Post to a channel when a webhook request is received”, copy the address it gives."}[k];
+    return el("div", {style: "display:grid;gap:8px"}, el("div", {cls: "crm-extra-f"}, field("Service", pick("hook", "kind", [["slack", "Slack"], ["gchat", "Google Chat"], ["teams", "Microsoft Teams"]]))),
+      el("div", {cls: "small", text: how}), secret("hook", "Webhook address", "https://…")); }));
   return box;
 }
 /* ================= Ad account activity (who changed what), private to the alert recipient's login ================= */
@@ -5072,7 +5165,7 @@ function viewSettings(){
   var tab = state.setTab; if (!tab){ try { tab = localStorage.getItem("lp-set-tab"); } catch (e) {} }
   if (!SET_TABS.some(function(t){ return t[0] === tab; })) tab = sb.cfg ? "connections" : "brands";
   if (tab === "connections" && !sb.cfg) tab = "brands";
-  if (tab === "alerts" && !alertsAllowed()) tab = sb.cfg ? "connections" : "brands";
+  if (tab === "alerts" && !alertsAllowed() && !chanAdmin()) tab = sb.cfg ? "connections" : "brands";
   if (tab === "ai" && !sbIsOwner()) tab = sb.cfg ? "connections" : "brands";
   var go = function(t){ state.setTab = t; try { localStorage.setItem("lp-set-tab", t); } catch (e) {} render(); window.scrollTo(0, 0); };
   /* inputs keep their unsaved value while you switch sections */
@@ -5089,13 +5182,16 @@ function viewSettings(){
 
   var head = el("div", {cls: "set-head"},
     el("p", {cls: "small", text: (sb.cfg && sb.status === "ready" && sbCanWrite() ? "Changes are shared with your whole team when you save." : "Changes are saved in this browser.") + (editable ? "" : " Load data to see their effect on the report.")}));
-  var nav = el("div", {cls: "set-nav", role: "tablist", "aria-label": "Settings sections"}, SET_TABS.filter(function(t){ return (t[0] !== "connections" || sb.cfg) && (t[0] !== "alerts" || alertsAllowed()) && (t[0] !== "ai" || sbIsOwner()) && (t[0] !== "plan" || !!planNow()); }).map(function(t){
+  var nav = el("div", {cls: "set-nav", role: "tablist", "aria-label": "Settings sections"}, SET_TABS.filter(function(t){ return (t[0] !== "connections" || sb.cfg) && (t[0] !== "alerts" || alertsAllowed() || chanAdmin()) && (t[0] !== "ai" || sbIsOwner()) && (t[0] !== "plan" || !!planNow()); }).map(function(t){
     return el("button", {type: "button", role: "tab", "aria-selected": t[0] === tab ? "true" : "false", onclick: function(){ go(t[0]); }}, t[1]); }));
   var info = SET_TABS.filter(function(t){ return t[0] === tab; })[0];
   var body = el("div", {cls: "set-body"}, el("p", {cls: "set-lead", text: info[2]}));
   var needsSave = false;
 
   if (tab === "alerts" && alertsAllowed()){ body.appendChild(alertsPanel()); }
+  else if (tab === "alerts" && chanAdmin()){   /* an admin who isn't the alert recipient: only the channels, never the alerts themselves */
+    body.appendChild(el("div", {cls: "small", style: "margin-bottom:10px", text: "Alerts themselves are private to the alert recipient (" + (((S.alerts || {}).recipient) || "an admin") + "). As an admin you can set up where they are delivered."}));
+    body.appendChild(alertChannelsCard()); }
   if (EXTRA_SET[tab]){ try { body.appendChild(EXTRA_SET[tab]({card: card, tog: tog, textField: textField, numField: numField, area: area, val: val, track: track})); } catch (e) { body.appendChild(el("div", {cls: "banner warn", text: "This section could not be drawn: " + e.message})); } }
   if (tab === "plan") body.appendChild(planPanel());
   if (tab === "connections"){

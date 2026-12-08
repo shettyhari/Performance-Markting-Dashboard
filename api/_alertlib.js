@@ -7,9 +7,10 @@
 const DB = require("./_db");
 const { graph, all, VER } = require("./_metalib");
 const T = require("./_tg");
+const N = require("./_notify");
 const GRAPH = "https://graph.facebook.com/" + VER;
 
-const DEF = { activity: true, summary: true, cpl7: true, cplYday: true, cplTarget: true, pct: 20, minLeads: 3, quietFrom: 23, quietTo: 8, activityInQuiet: true };
+const DEF = { activity: true, summary: true, cpl7: true, cplYday: true, cplTarget: true, pct: 20, minLeads: 3, quietFrom: 23, quietTo: 8, activityInQuiet: true, slaEnabled: false, slaMinutes: 15 };
 const cfgOf = (S) => Object.assign({}, DEF, (S && S.alerts) || {});
 const istMs = (t) => (t === undefined ? Date.now() : t) + DB.tzMs();
 const istDay = (o) => new Date(istMs() + (o || 0) * 864e5).toISOString().slice(0, 10);
@@ -21,12 +22,102 @@ const pct = (v) => (v > 0 ? "+" : "") + Math.round(v * 100) + "%";
 const timeIst = (iso) => { const t = Date.parse(String(iso).replace(/([+-]\d{2})(\d{2})$/, "$1:$2")); if (!isFinite(t)) return ""; const d = new Date(istMs(t)); let h = d.getUTCHours(), m = d.getUTCMinutes(); const ap = h >= 12 ? "pm" : "am"; h = h % 12 || 12; return d.getUTCDate() + " " + ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][d.getUTCMonth()] + ", " + h + ":" + String(m).padStart(2, "0") + " " + ap; };
 function inQuiet(c) { const h = istHour(), a = +c.quietFrom, b = +c.quietTo; if (a === b) return false; return a < b ? h >= a && h < b : h >= a || h < b; }
 
+/* ---------- Speed-to-Lead SLA check (during S.workHours, excluding S.holidays) ---------- */
+function isWorkingTime(S, opt) {
+  opt = opt || {};
+  const nowMs = opt.nowMs !== undefined ? opt.nowMs : istMs();
+  const d = new Date(nowMs);
+  const today = opt.today || d.toISOString().slice(0, 10);
+  const curDay = new Date(Date.parse(today + "T00:00:00Z")).getUTCDay();
+  const curHour = opt.hour !== undefined ? Number(opt.hour) : d.getUTCHours() + d.getUTCMinutes() / 60;
+  const hol = (S && Array.isArray(S.holidays) ? S.holidays : []).some((h) => h && h.active !== false && h.date === today);
+  if (hol) return false;
+  const wh = (S && S.workHours) || {};
+  const a = Number(wh.start), start = isFinite(a) && a >= 0 && a < 24 ? a : 10;
+  const b = Number(wh.end), end = isFinite(b) && b > start && b <= 24 ? b : 21;
+  const days = Array.isArray(wh.days) && wh.days.length ? wh.days.map(Number) : [1, 2, 3, 4, 5, 6];
+  return days.indexOf(curDay) >= 0 && curHour >= start && curHour < end;
+}
+
+function evaluateSla(S, leads, opt) {
+  opt = opt || {};
+  const c = cfgOf(S);
+  if (!c.slaEnabled && !opt.force) return null;
+  if (!opt.forceWorking && !isWorkingTime(S, opt)) return null;
+  const slaMinutes = Math.max(1, Number(c.slaMinutes) || 15);
+  const today = opt.today || istDay(0);
+  const nowMs = opt.nowMs !== undefined ? opt.nowMs
+    : opt.hour !== undefined ? Date.parse(today + "T00:00:00Z") + Number(opt.hour) * 3600000 : istMs();
+
+  const breachers = [];
+  (leads || []).forEach((L) => {
+    if (!L || L.prev_lead) return;
+    if (L.first_call !== null && L.first_call !== undefined && L.first_call !== "") return;
+    const co = String(L.created_on || "");
+    if (!co || co.slice(0, 10) !== today) return;
+    const createdMs = Date.parse(co.replace(" ", "T").slice(0, 19) + "Z");
+    if (!isFinite(createdMs)) return;
+    const waitMin = (nowMs - createdMs) / 60000;
+    if (waitMin > slaMinutes) breachers.push({ lead: L, waitMin });
+  });
+  if (!breachers.length) return null;
+
+  breachers.sort((a, b) => b.waitMin - a.waitMin);
+  const byOwner = {};
+  breachers.forEach(({ lead, waitMin }) => {
+    const owner = String(lead.owner || "").trim() || "Unassigned";
+    const o = byOwner[owner] || (byOwner[owner] = { owner, count: 0, oldestMin: 0 });
+    o.count++;
+    if (waitMin > o.oldestMin) o.oldestMin = Math.round(waitMin);
+  });
+  const topOwners = Object.values(byOwner).sort((a, b) => (b.count - a.count) || (b.oldestMin - a.oldestMin)).slice(0, 5);
+  const topLeads = breachers.slice(0, 5).map(({ lead, waitMin }) => ({
+    lead_id: lead.lead_id,
+    name: lead.lead_name || "",
+    owner: String(lead.owner || "").trim() || "Unassigned",
+    brand: lead.brand || "",
+    created_on: lead.created_on,
+    waitMin: Math.round(waitMin)
+  }));
+  return {
+    today,
+    slaMinutes,
+    count: breachers.length,
+    oldestMin: Math.round(breachers[0].waitMin),
+    topOwners,
+    topLeads
+  };
+}
+
+async function slaCheck(S, sbFetch, opt) {
+  opt = opt || {};
+  const c = cfgOf(S);
+  if (!c.slaEnabled && !opt.force) return null;
+  if (!opt.forceWorking && !isWorkingTime(S, opt)) return null;
+  const today = opt.today || istDay(0);
+  const rows = await sbFetch("crm_leads?select=lead_id,lead_name,owner,manager,brand,campaign,created_on,first_call,prev_lead,status&created_on=gte." + today + "&created_on=lt." + addDays(today, 1) + "&first_call=is.null&prev_lead=is.null&order=created_on.asc&limit=500") || [];
+  return evaluateSla(S, rows, opt);
+}
+
 /* small key/value state (service role only) */
 async function getState(sbFetch, k) { const r = await sbFetch("alert_state?k=eq." + encodeURIComponent(k) + "&select=v"); return r && r[0] ? r[0].v : null; }
 async function setState(sbFetch, k, v) { await sbFetch("alert_state?on_conflict=k", { method: "POST", headers: { prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify([{ k, v, updated_at: new Date().toISOString() }]) }); }
 async function logSent(sbFetch, kind, text) { try { await sbFetch("alert_log", { method: "POST", headers: { prefer: "return=minimal" }, body: JSON.stringify([{ kind, text: String(text).slice(0, 8000) }]) }); } catch (e) { /* log only */ } }
 async function chatOf(sbFetch) { const t = await getState(sbFetch, "telegram"); return t && t.chat_id ? t : null; }
-async function deliver(sbFetch, kind, html) { const t = await chatOf(sbFetch); if (!t) return false; await T.send(t.chat_id, html); await logSent(sbFetch, kind, html); return true; }
+/* where alerts go: the shared Qlarity bot (when the recipient connected it) and every channel an admin switched on in Settings › Alerts.
+   send() throws only when every channel failed, so the retry box (outbox) never sends a message twice to a channel that took it. */
+async function targetOf(sbFetch, S) {
+  S = S || (await DB.orgSettings());
+  const chat = T.configured() ? await chatOf(sbFetch) : null;
+  if (!chat && !N.anyOn(S)) return null;
+  return { chat, async send(kind, html) {
+    let ok = 0, err = null;
+    if (chat) { try { await T.send(chat.chat_id, html); ok++; } catch (e) { err = e; } }
+    const b = await N.broadcast(sbFetch, S, kind, html); ok += b.sent;
+    if (!ok && (chat || b.tried)) throw err || new Error(Object.keys(b.results).map((k) => N.LABEL[k] + ": " + b.results[k].err).join("; "));
+    return ok; } };
+}
+async function deliver(sbFetch, kind, html, S) { const t = await targetOf(sbFetch, S); if (!t) return false; await t.send(kind, html); await logSent(sbFetch, kind, html); return true; }
 
 const accountsOf = (S) => (Array.isArray(S.metaAccounts) ? S.metaAccounts : []).filter((a) => a && a.id && a.on !== false);
 const actId = (id) => (String(id).indexOf("act_") === 0 ? String(id) : "act_" + id);
@@ -47,7 +138,7 @@ async function runActivity(S, sbFetch, opt) {
   const events = r.fresh, errors = r.errors;
   if (!events.length || opt.storeOnly) return { events: events.length, errors };
   if (inQuiet(c) && !c.activityInQuiet && !opt.force) return { events: events.length, errors, telegram: "quiet hours" };
-  if (!T.configured() || !(await chatOf(sbFetch))) return { events: events.length, errors, telegram: "not connected" };
+  if (!(await targetOf(sbFetch, S))) return { events: events.length, errors, telegram: "not connected" };
   // "META ACCOUNT CHANGE DETECTED" per change at or above the chosen impact (Alerts & Monitoring › Schedule); problems (rejected, payment, stopped) always
   const minLvl = ACT.LEVEL_IMPACT[((S.alerts || {}).sched || {}).changeMin || "medium"], urgent = /^(rejected|payfail|stopped|access)$/;
   const pick = events.filter((e) => { const d = ACT.describe(e); return urgent.test(d.category) || ACT.LEVEL_IMPACT[d.impact] <= (minLvl === undefined ? 1 : minLvl); }), small = events.length - pick.length;
@@ -56,7 +147,7 @@ async function runActivity(S, sbFetch, opt) {
   const lines = [blocks.join("\n\n— — —\n\n")];
   if (pick.length > 12) lines.push("", "… and " + (pick.length - 12) + " more changes on the dashboard › Ad account activity");
   if (small > 0) lines.push("", "<i>" + small + " smaller change" + (small > 1 ? "s" : "") + " (renames, approvals, etc.) not sent — see Ad account activity.</i>");
-  await deliver(sbFetch, "activity", lines.join("\n"));
+  await deliver(sbFetch, "activity", lines.join("\n"), S);
   return { events: events.length, errors };
 }
 
@@ -120,7 +211,7 @@ async function changesToday(sbFetch) {   // ad account changes per brand since m
 }
 async function runSummary(S, sbFetch, opt) {
   opt = opt || {}; const c = cfgOf(S);
-  const chat = T.configured() ? await chatOf(sbFetch) : null, quiet = inQuiet(c) && !opt.force;
+  const chat = await targetOf(sbFetch, S), quiet = inQuiet(c) && !opt.force;
   const N = await brandNumbers(S, sbFetch), sent = [];
   /* CPL alerts: only when a brand moves into a new band (high / low / back to normal), once per band per day.
      Always recorded for the dashboard (Trends › Live CPL updates); sent to Telegram when connected and outside quiet hours. */
@@ -133,14 +224,15 @@ async function runSummary(S, sbFetch, opt) {
     await setState(sbFetch, key, st);
     for (const e of events) await logSent(sbFetch, "cpl-event", JSON.stringify(e));
     const tgEv = opt.recordOnly ? events.filter((e) => e.band === "low") : events;   // with the monitor on, rising CPL comes as a tracked alert; only improvements are sent here
-    if (tgEv.length && chat && !quiet) { await T.send(chat.chat_id, tgEv.map(storyText).join("\n\n")); await logSent(sbFetch, "cpl", tgEv.map(storyText).join("\n\n")); sent.push("cpl:" + tgEv.length); }
+    if (tgEv.length && chat && !quiet) { await chat.send("cpl", tgEv.map(storyText).join("\n\n")); await logSent(sbFetch, "cpl", tgEv.map(storyText).join("\n\n")); sent.push("cpl:" + tgEv.length); }
     else if (events.length) sent.push("cpl recorded:" + events.length);
   }
   if (opt.recordOnly) return { sent };
-  if (!chat) return { sent, skipped: "Telegram isn't connected (Settings › Alerts)." };
+  if (!chat) return { sent, skipped: "No alert channel is connected (Settings › Alerts)." };
   if (quiet) return { sent, skipped: "Quiet hours." };
   if (c.summary || opt.force) {
-    const L = await liveCounts(S), brands = (S.brands || []).concat(Object.keys(N.mtd).filter((b) => (S.brands || []).indexOf(b) < 0 && b !== "Unmapped"));
+    const L = opt.noMeta ? { by: {}, total: { camps: 0, sets: 0, ads: 0 }, errors: [] } : await liveCounts(S);
+    const brands = (S.brands || []).concat(Object.keys(N.mtd).filter((b) => (S.brands || []).indexOf(b) < 0 && b !== "Unmapped"));
     const t = Object.values(N.td).reduce((o, x) => ({ spend: o.spend + x.spend, leads: o.leads + x.leads, crm: o.crm + x.crm }), { spend: 0, leads: 0, crm: 0 });
     const now = new Date(istMs()), hh = now.getUTCHours() % 12 || 12, mm = String(now.getUTCMinutes()).padStart(2, "0"), ap = now.getUTCHours() >= 12 ? "pm" : "am";
     const lines = ["📊 <b>" + DB.orgName() + " " + "Meta update · " + hh + ":" + mm + " " + ap + "</b>",
@@ -160,8 +252,17 @@ async function runSummary(S, sbFetch, opt) {
     if (mq.length) { lines.push("📅 Month best (CPQL): <b>" + T.esc(mq[0]) + "</b> " + inr(N.mtd[mq[0]].spend / N.mtd[mq[0]].ql));
       if (mq.length > 1 && N.mtd[mq[mq.length - 1]].spend / N.mtd[mq[mq.length - 1]].ql > N.mtd[mq[0]].spend / N.mtd[mq[0]].ql * 1.001) lines.push("📅 Month weakest (CPQL): <b>" + T.esc(mq[mq.length - 1]) + "</b> " + inr(N.mtd[mq[mq.length - 1]].spend / N.mtd[mq[mq.length - 1]].ql)); }
     if (L.errors.length) lines.push("", "⚠️ Couldn't read live ads for: " + T.esc(L.errors.join("; ")));
+    let sla = null;
+    if (c.slaEnabled) {
+      try { sla = await slaCheck(S, sbFetch); } catch (e) {}
+      if (sla) {
+        const owners = sla.topOwners.slice(0, 3).map((o) => T.esc(o.owner) + " (" + o.count + ")").join(", ");
+        lines.push("", "⏱ <b>SLA breach:</b> " + int(sla.count) + " uncalled lead" + (sla.count > 1 ? "s" : "") + " past " + sla.slaMinutes + "m (oldest " + sla.oldestMin + "m) · " + owners);
+      }
+    }
     lines.push("", "<i>c/s/a = live campaigns / ad sets / ads. Numbers as in the dashboard (Meta sync every 30 min).</i>");
-    await deliver(sbFetch, "summary", lines.join("\n")); sent.push("summary");
+    await deliver(sbFetch, "summary", lines.join("\n"), S); sent.push("summary");
+    if (sla) return { sent, sla };
   }
   return { sent };
 }
@@ -185,4 +286,4 @@ async function cplNow(S, sbFetch) {
       target: tg, status, remark, changesToday: chg[b] || 0 }); });
   return { day: N.today, at: new Date().toISOString(), pct: lim, minLeads: +c.minLeads || 3, rows: out };
 }
-module.exports = { cfgOf, cplNow, cplStory, runActivity, runSummary, getState, setState, deliver, chatOf, brandNumbers, cplChecks, liveCounts, DEF };
+module.exports = { targetOf, cfgOf, cplNow, cplStory, runActivity, runSummary, getState, setState, deliver, chatOf, brandNumbers, cplChecks, liveCounts, isWorkingTime, evaluateSla, slaCheck, DEF };

@@ -1,7 +1,7 @@
 // Attribution suite endpoint (one Vercel function for all of it, to stay within the plan's function limit).
 // Members (sign-in token + x-org-id header, same rule as the database):
 //   GET  ?op=perf|attribution|trend&from=&to=&brand=[&model=&by=&granularity=]   · ?op=journey&id=   · ?op=find&q=
-//   GET  ?op=capi-status[&days=7] · ?op=audiences-status · ?op=tracking-status[&days=7]
+//   GET  ?op=capi-status[&days=7] · ?op=audiences-status · ?op=tracking-status[&days=7] · ?op=signal-health[&days=30]
 //   POST ?op=capi-run · ?op=audiences-run   (admins / editors)       POST ?op=ask {question, history, context}
 //   POST ?op=ai-models {provider} · ?op=ai-test   (workspace owners: Settings › AI)
 // Scheduler (pg_cron Vault key or CRON_SECRET), once per workspace:  POST ?op=cron&mode=capi|audiences|digest&org=<id>
@@ -25,7 +25,7 @@ async function cron(req, res, mode) {
       if (!D.planOf(org).limits.ai) return D.send(res, 200, { skipped: "AI insights aren't included in the " + D.planOf(org).label + " plan." });
       if (!(S.ai || {}).digest) return D.send(res, 200, { skipped: "AI digest is off (Settings › Attribution & sync)." });
       const T = require("./_tg"), A = require("./_alertlib");
-      if (!T.configured()) return D.send(res, 200, { skipped: "Telegram is not set up on this site." });
+      if (!(await A.targetOf(D.sbFetch, S))) return D.send(res, 200, { skipped: "No alert channel is connected (Settings › Alerts)." });
       let d; try { d = await require("./_ai").digest(S); } catch (e) { if (e.code === "AI_OFF") return D.send(res, 200, { skipped: "Ask Qlarity is off (Settings › AI)." }); throw e; }
       const sentTo = await A.deliver(D.sbFetch, "ai-digest", "🧠 <b>" + T.esc(D.orgName()) + " AI DIGEST · " + T.esc(U.istDay(-1)) + "</b>\n\n" + T.esc(d.answer) + "\n\n<i>Written by AI from the dashboard's numbers. Check the dashboard before acting on it.</i>");
       return D.send(res, 200, { sent: !!sentTo, chars: d.answer.length });
@@ -46,11 +46,11 @@ async function trackingStatus(S, days) {
   const since = new Date(Date.now() - Math.min(90, days || 7) * 864e5).toISOString();
   let ev = [];
   try { ev = await D.sbAll("web_events?select=vid,kind,channel,host,at&at=gte." + since + "&order=id.desc", 50000); } catch (e) { return { setup: false, error: e.message }; }
-  const ch = {}, hosts = {}, vids = new Set(); let forms = 0, wa = 0, last = null;
+  const ch = {}, hosts = {}, vids = new Set(); let forms = 0, wa = 0, calls = 0, last = null;
   ev.forEach((e) => { vids.add(e.vid); if (!last || e.at > last) last = e.at; hosts[e.host] = (hosts[e.host] || 0) + 1;
-    if (e.kind === "touch") ch[e.channel] = (ch[e.channel] || 0) + 1; if (e.kind === "form") forms++; if (e.kind === "whatsapp") wa++; });
+    if (e.kind === "touch") ch[e.channel] = (ch[e.channel] || 0) + 1; if (e.kind === "form") forms++; if (e.kind === "whatsapp") wa++; if (e.kind === "call") calls++; });
   let ids = 0; try { ids = await D.sbCount("web_identities?select=vid&at=gte." + since); } catch (e) {}
-  return { setup: true, days: days || 7, events: ev.length, visitors: vids.size, lastEvent: last, forms, whatsappClicks: wa, identified: ids,
+  return { setup: true, days: days || 7, events: ev.length, visitors: vids.size, lastEvent: last, forms, whatsappClicks: wa, callClicks: calls, identified: ids,
     channels: Object.keys(ch).map((k) => ({ channel: k, touches: ch[k], aiSearch: U.AI_NAMES.has(k) })).sort((a, b) => b.touches - a.touches),
     hosts: Object.keys(hosts).map((h) => ({ host: h, events: hosts[h] })).sort((a, b) => b.events - a.events).slice(0, 20),
     allowedDomains: ((S.tracking || {}).domains || []), publicId: D.org().public_id };
@@ -79,6 +79,7 @@ module.exports = D.logged("suite", async function handler(req, res) {
         case "capi-status": return D.send(res, 200, await require("./_capi").status(S, Math.min(90, +q.days || 7)));
         case "audiences-status": return D.send(res, 200, await require("./_audiences").status(S));
         case "tracking-status": return D.send(res, 200, await trackingStatus(S, +q.days || 7));
+        case "signal-health": return D.send(res, 200, await U.signalHealth(S, +q.days || 30));
         case "capi-run": if (req.method !== "POST") break; if (!canRun) return D.send(res, 403, { error: "Admins and editors only." }); return D.send(res, 200, await require("./_capi").run(S, { force: true }));
         case "audiences-run": if (req.method !== "POST") break; if (!canRun) return D.send(res, 403, { error: "Admins and editors only." }); return D.send(res, 200, await require("./_audiences").run(S, { force: true }));
         case "ask": { if (req.method !== "POST") break;

@@ -5,7 +5,7 @@
    - records where each visit came from: UTM tags, Meta / Google / Microsoft click ids, the referring site (Google, ChatGPT, Perplexity…)
    - when a form is submitted, sends the phone / email typed in it (hashed on our server, never stored raw) so the CRM lead
      can be joined to its visits; also adds hidden utm_* / fbclid / gclid / lp_vid fields to forms so they reach the CRM
-   - logs clicks on WhatsApp links
+   - logs clicks on WhatsApp and phone (tel:) links
    Turn it off for a visitor who declines tracking: set window.LP_TRACK_CONSENT = false before this script loads. */
 (function(){
   if (window.LP_TRACK_CONSENT === false || window.__lpTrack) return; window.__lpTrack = 1;
@@ -65,8 +65,10 @@
       else if (!ph && (e.type === "tel" || /phone|mobile|tel|whatsapp|contact/.test(n)) && v.replace(/\D/g, "").length >= 10) ph = v; }
     return {ph: ph, em: em}; }
   document.addEventListener("submit", function(ev){ var f = ev.target; if (!f || f.tagName !== "FORM") return; var c = contact(f); send("form", {ph: c.ph, em: c.em}); }, true);
-  document.addEventListener("click", function(ev){ var a = ev.target && ev.target.closest ? ev.target.closest("a[href]") : null;
-    if (a && /(^|\/\/)(wa\.me|api\.whatsapp\.com|web\.whatsapp\.com)|^whatsapp:/i.test(a.getAttribute("href"))) send("whatsapp"); }, true);
+  document.addEventListener("click", function(ev){ var a = ev.target && ev.target.closest ? ev.target.closest("a[href]") : null; if (!a) return;
+    var href = String(a.getAttribute("href") || "").trim();
+    if (/(^|\/\/)(wa\.me|api\.whatsapp\.com|web\.whatsapp\.com)|^whatsapp:/i.test(href)) send("whatsapp");
+    else if (/^tel:/i.test(href)){ var ph = href.replace(/^tel:\/?\/?/i, "").split(/[;?,#]/)[0].trim(); try { ph = decodeURIComponent(ph); } catch (e) {} send("call", {ph: ph}); } }, true);
   /* sites that submit forms with JavaScript (no submit event) can call this after a successful submit */
   window.lpTrackLead = function(phone, email){ send("form", {ph: phone || "", em: email || ""}); };
 })();

@@ -43,6 +43,9 @@ test("a confirmed user creates a workspace and becomes its admin; data, token an
     assert.strictEqual((await tx.query("select public.set_org_secret('crm_api_key_2', 'TELE-TWO-5678') as r")).rows[0].r, "saved");
     assert.strictEqual((await tx.query("select last4 from public.org_secrets where key = 'crm_api_key_2'")).rows[0].last4, "5678");
     assert.strictEqual((await tx.query("select public.set_org_secret('crm_api_key_2', '') as r")).rows[0].r, "cleared");
+    for (const k of ["alert_tg_token", "alert_wa_key", "alert_webhook_url"])   // alert channels (Settings › Alerts)
+    { assert.strictEqual((await tx.query("select public.set_org_secret($1, 'ALERT-KEY-9999') as r", [k])).rows[0].r, "saved", k);
+      assert.strictEqual((await tx.query("select public.set_org_secret($1, '') as r", [k])).rows[0].r, "cleared", k); }
     for (const bad of ["crm_api_key_", "crm_api_key_X", "crm_api_key_2;drop", "crm_api_key_12345678901234567", "crm_token"])
       assert.ok(await fails(tx.query("savepoint s").then(() => tx.query("select public.set_org_secret($1, 'v')", [bad])).finally(() => tx.query("rollback to savepoint s"))), bad);
   });
@@ -207,6 +210,55 @@ test("plans: workspaces that existed before plans get Custom (no limits, no end 
   const r = (await db.query("select distinct plan, plan_ends_at from public.organizations")).rows;
   assert.deepStrictEqual(r, [{ plan: "custom", plan_ends_at: null }]);
   assert.strictEqual((await db.query("select column_default from information_schema.columns where table_name = 'organizations' and column_name = 'plan'")).rows[0].column_default, "'trial'::text");
+});
+
+test("gads_offline_events & call_events: columns, indexes, idempotent re-run, and server-only RLS isolation", async () => {
+  const cols = async (t) => (await db.query("select column_name from information_schema.columns where table_schema = 'public' and table_name = $1 order by ordinal_position", [t])).rows.map((r) => r.column_name);
+  assert.deepStrictEqual(await cols("gads_offline_events"), [
+    "id", "org_id", "lead_id", "stage", "brand", "campaign", "customer_id", "conversion_action", "event_name",
+    "gclid", "status", "detail", "conversion_time", "sent_at", "attempts", "adjusted_value", "adjusted_at", "adjustment_status", "created_at"
+  ]);
+  assert.deepStrictEqual(await cols("call_events"), [
+    "id", "org_id", "call_id", "vid", "phone_key", "brand", "campaign", "gclid", "fbclid", "utm_source",
+    "utm_medium", "utm_campaign", "duration_sec", "disposition", "direction", "recording_url", "started_at", "created_at"
+  ]);
+  const idxs = (await db.query("select indexname from pg_indexes where schemaname = 'public' and tablename in ('gads_offline_events', 'call_events')")).rows.map((r) => r.indexname);
+  for (const ix of ["gads_offline_events_key", "gads_offline_events_created", "call_events_key", "call_events_phone", "call_events_started"])
+    assert.ok(idxs.includes(ix), "missing index " + ix);
+  const rls = (await db.query("select relname, relrowsecurity from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and relname in ('gads_offline_events', 'call_events') order by relname")).rows;
+  assert.deepStrictEqual(rls, [{ relname: "call_events", relrowsecurity: true }, { relname: "gads_offline_events", relrowsecurity: true }]);
+
+  // service_role writes per workspace; unique keys scope by org_id
+  await as("service", A, async (tx) => {
+    await tx.query("insert into public.gads_offline_events (org_id, lead_id, stage, status, gclid) values ($1, 'L1', 'ql', 'sent', 'g-a')", [A]);
+    await tx.query("insert into public.call_events (org_id, call_id, phone_key, duration_sec) values ($1, 'C1', 'pk-a', 42)", [A]);
+  });
+  await as("service", B, async (tx) => {
+    await tx.query("insert into public.gads_offline_events (org_id, lead_id, stage, status, gclid) values ($1, 'L1', 'ql', 'pending', 'g-b')", [B]);
+    await tx.query("insert into public.call_events (org_id, call_id, phone_key, duration_sec) values ($1, 'C1', 'pk-b', 15)", [B]);
+  });
+  assert.ok(await fails(as("service", A, (tx) => tx.query("insert into public.gads_offline_events (org_id, lead_id, stage, status) values ($1, 'L1', 'ql', 'sent')", [A]))), "duplicate (org_id, lead_id, stage) blocked");
+  assert.ok(await fails(as("service", A, (tx) => tx.query("insert into public.call_events (org_id, call_id) values ($1, 'C1')", [A]))), "duplicate (org_id, call_id) blocked");
+
+  // re-running schema is non-destructive and keeps existing rows
+  await db.exec(sql("10-schema.sql"));
+  assert.strictEqual(await count(db, "select 1 from public.gads_offline_events where org_id = $1", [A]), 1);
+  assert.strictEqual(await count(db, "select 1 from public.call_events where org_id = $1", [B]), 1);
+
+  // authenticated users (even workspace owner or cross-tenant user) cannot read or write server-only tables directly
+  for (const who of ["alice", "bob"]) {
+    for (const q of [
+      "select * from public.gads_offline_events",
+      "select * from public.call_events",
+      "insert into public.gads_offline_events (org_id, lead_id, stage, status) values ($1, 'L2', 'ql', 'sent')",
+      "insert into public.call_events (org_id, call_id) values ($1, 'C2')",
+      "update public.gads_offline_events set status = 'hacked' where org_id = $1",
+      "delete from public.call_events where org_id = $1"
+    ]) {
+      const p = q.includes("$1") ? [A] : [];
+      assert.ok(await fails(as(who, A, (tx) => tx.query(q, p))), who + ": " + q);
+    }
+  }
 });
 
 (async () => {

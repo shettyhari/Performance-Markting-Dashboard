@@ -1,5 +1,6 @@
 // Shared CRM library: direct lead fetching from TeleCRM, HubSpot, Zoho, LeadSquared, etc.,
-// and universal lead ingestion into crm_leads and uploads.
+// and universal lead/call ingestion into crm_leads, call_events, and uploads.
+const crypto = require("crypto");
 const D = require("./_db");
 const send = D.send, sbFetch = D.sbFetch;
 
@@ -165,38 +166,61 @@ async function fetchCrmLeads(S, apiKey, options = {}) {
   }
 
   if (prov.indexOf("hubspot") >= 0) {
-    const url = "https://api.hubapi.com/crm/v3/objects/contacts?limit=" + Math.min(limit, 100) +
-      "&properties=firstname,lastname,email,phone,hs_lead_status,utm_campaign,utm_source,utm_medium,createdate,hubspot_owner_id";
-    const res = await fetch(url, {
-      headers: { Authorization: "Bearer " + apiKey, Accept: "application/json" }
-    });
-    if (!res.ok) throw new Error("HubSpot API returned " + res.status + " " + res.statusText);
-    const data = await res.json();
-    const results = (data && data.results) || [];
-    return results.map((c) => {
-      const p = c.properties || {};
-      return {
-        id: c.id,
-        phone: p.phone,
-        email: p.email,
-        name: [p.firstname, p.lastname].filter(Boolean).join(" "),
-        status: p.hs_lead_status,
-        campaign: p.utm_campaign,
-        source: p.utm_source,
-        created: p.createdate,
-        owner: p.hubspot_owner_id
-      };
-    });
+    const target = Math.max(1, Number(limit) || 500);
+    const allLeads = [];
+    let after = "";
+    for (let page = 0; page < 100 && allLeads.length < target; page++) {
+      const pageLimit = Math.min(100, target - allLeads.length);
+      const url = "https://api.hubapi.com/crm/v3/objects/contacts?limit=" + pageLimit +
+        "&properties=firstname,lastname,email,phone,hs_lead_status,utm_campaign,utm_source,utm_medium,createdate,hubspot_owner_id" +
+        (after ? "&after=" + encodeURIComponent(after) : "");
+      const res = await fetch(url, {
+        headers: { Authorization: "Bearer " + cleanKey, Accept: "application/json" }
+      });
+      if (!res.ok) throw new Error("HubSpot API returned " + res.status + " " + res.statusText);
+      const data = await res.json();
+      const results = (data && data.results) || [];
+      if (!results.length) break;
+      results.forEach((c) => {
+        const p = c.properties || {};
+        allLeads.push({
+          id: c.id,
+          phone: p.phone,
+          email: p.email,
+          name: [p.firstname, p.lastname].filter(Boolean).join(" "),
+          status: p.hs_lead_status,
+          campaign: p.utm_campaign,
+          source: p.utm_source,
+          medium: p.utm_medium,
+          created: p.createdate,
+          owner: p.hubspot_owner_id
+        });
+      });
+      after = data && data.paging && data.paging.next && data.paging.next.after ? String(data.paging.next.after) : "";
+      if (!after) break;
+    }
+    return allLeads.slice(0, target);
   }
 
   if (prov.indexOf("zoho") >= 0) {
-    const url = "https://www.zohoapis.com/crm/v3/Leads?fields=id,Full_Name,Email,Phone,Lead_Status,Lead_Source,Created_Time";
-    const res = await fetch(url, {
-      headers: { Authorization: "Zoho-oauthtoken " + apiKey, Accept: "application/json" }
-    });
-    if (!res.ok) throw new Error("Zoho CRM API returned " + res.status + " " + res.statusText);
-    const data = await res.json();
-    return (data && data.data) || [];
+    const target = Math.max(1, Number(limit) || 500);
+    const allLeads = [];
+    for (let page = 1; page <= 100 && allLeads.length < target; page++) {
+      const perPage = Math.min(200, target - allLeads.length);
+      const url = "https://www.zohoapis.com/crm/v3/Leads?fields=id,Full_Name,Email,Phone,Lead_Status,Lead_Source,Created_Time&per_page=" + perPage + "&page=" + page;
+      const res = await fetch(url, {
+        headers: { Authorization: "Zoho-oauthtoken " + cleanKey, Accept: "application/json" }
+      });
+      if (res.status === 204) break;
+      if (!res.ok) throw new Error("Zoho CRM API returned " + res.status + " " + res.statusText);
+      const data = await res.json();
+      const list = (data && data.data) || [];
+      if (!list.length) break;
+      allLeads.push(...list);
+      const more = data && data.info ? Boolean(data.info.more_records) : list.length >= perPage;
+      if (!more) break;
+    }
+    return allLeads.slice(0, target);
   }
 
   // Fallback: TeleCRM shaped / generic
@@ -369,6 +393,208 @@ async function syncCrm(S, options = {}) {
   return res;
 }
 
+const CALL_ALIAS = {
+  call_id: ["callid", "id", "callsid", "uuid"],
+  phone: ["phone", "caller", "callerid", "from", "phonenumber", "mobile", "mobilenumber", "contactnumber", "customerphone"],
+  duration_sec: ["durationsec", "duration", "callduration", "billsec", "talktime"],
+  disposition: ["disposition", "status", "callstatus", "outcome", "state"],
+  direction: ["direction", "calldirection", "type"],
+  recording_url: ["recordingurl", "recording", "audiourl", "recordurl"],
+  started_at: ["startedat", "createdat", "starttime", "timestamp", "calltime", "createdon", "date"],
+  brand: ["brand"],
+  campaign: ["campaign", "campaignname", "facebookcampaignname"],
+  gclid: ["gclid"],
+  fbclid: ["fbclid", "fbc"],
+  utm_source: ["utmsource", "source"],
+  utm_medium: ["utmmedium", "medium"],
+  utm_campaign: ["utmcampaign"],
+  vid: ["vid", "visitorid"],
+};
+
+/* Ingest inbound call webhook records into call_events, resolving web_identities + web_events */
+async function ingestCalls(list, S, options = {}) {
+  S = S || {};
+  const items = Array.isArray(list) ? list : [];
+  const errors = [];
+  if (!items.length) return { received: 0, saved: 0, matched_clicks: 0, errors };
+
+  const kws = (S.keywords || []).filter((k) => k && k[0] && k[1]).map((k) => [String(k[0]).toLowerCase(), k[1]]);
+  const kwBrand = (t) => { const s = String(t || "").toLowerCase(); if (!s) return ""; for (const k of kws) if (s.indexOf(k[0]) >= 0) return k[1]; return "Unmapped"; };
+  const nowIst = fmt(Date.now() + D.tzMs());
+  const cc = String((S && S.phoneCountryCode) || D.phoneCC()).replace(/\D+/g, "");
+  const sha = (s) => crypto.createHash("sha256").update(String(s)).digest("hex");
+
+  const calls = [], seenIds = new Set();
+  items.forEach((item, idx) => {
+    const f = flat(item);
+    const pick = (field) => {
+      for (const a of CALL_ALIAS[field]) if (a in f && !blank(f[a][1])) return f[a][1];
+      return null;
+    };
+    const callId = clean(pick("call_id"));
+    if (!callId) { errors.push("Call record #" + (idx + 1) + " missing call_id"); return; }
+    if (seenIds.has(callId)) return;
+    seenIds.add(callId);
+
+    const rawPhone = clean(pick("phone"));
+    const digits = rawPhone.replace(/\D+/g, "");
+    const p10 = digits.length >= 10 ? digits.slice(-10) : "";
+    const leadPh = normPhone(rawPhone);
+    const dur = Math.max(0, Math.round(Number(pick("duration_sec")) || 0));
+    const dir = clean(pick("direction")).toLowerCase() || "inbound";
+    const startedAt = istStamp(pick("started_at")) || nowIst;
+    const utmCamp = clean(pick("utm_campaign"));
+    const camp = clean(pick("campaign")) || utmCamp;
+
+    calls.push({
+      call_id: callId,
+      vid: clean(pick("vid")),
+      phone_key: "",
+      brand: clean(pick("brand")),
+      campaign: camp,
+      gclid: clean(pick("gclid")),
+      fbclid: clean(pick("fbclid")),
+      utm_source: clean(pick("utm_source")),
+      utm_medium: clean(pick("utm_medium")),
+      utm_campaign: utmCamp,
+      duration_sec: dur,
+      disposition: clean(pick("disposition")),
+      direction: dir,
+      recording_url: clean(pick("recording_url")),
+      started_at: startedAt,
+      _leadPh: leadPh,
+      _phHash: p10 ? sha(cc + p10) : "",
+    });
+  });
+
+  if (!calls.length) return { received: items.length, saved: 0, matched_clicks: 0, errors };
+
+  // 1. Hash caller phones via rpc/lead_keys (p:<10digits>)
+  const keyVals = [], keyIdx = [];
+  calls.forEach((c, i) => { if (c._leadPh) { keyVals.push("p:" + c._leadPh); keyIdx.push(i); } });
+  for (let s = 0; s < keyVals.length; s += 1000) {
+    try {
+      const h = await sbFetch("rpc/lead_keys", { method: "POST", body: JSON.stringify({ vals: keyVals.slice(s, s + 1000) }) });
+      (h || []).forEach((x, k) => { calls[keyIdx[s + k]].phone_key = x || ""; });
+    } catch (e) { errors.push("lead_keys: " + e.message); }
+  }
+
+  // 2. Look up matching web_identities & web_events to recover vid, gclid, fbclid, UTMs
+  const hashes = Array.from(new Set(calls.flatMap((c) => [c._phHash, c.phone_key]).filter(Boolean)));
+  const vidsByHash = {};
+  if (hashes.length) {
+    for (let i = 0; i < hashes.length; i += 80) {
+      try {
+        const rows = await sbFetch("web_identities?select=vid,key_type,key_hash&key_type=eq.ph&key_hash=in." + encodeURIComponent("(" + hashes.slice(i, i + 80).map(q).join(",") + ")"));
+        (rows || []).forEach((r) => {
+          if (!r.vid || !r.key_hash) return;
+          (vidsByHash[r.key_hash] = vidsByHash[r.key_hash] || new Set()).add(r.vid);
+        });
+      } catch (e) { errors.push("web_identities: " + e.message); break; }
+    }
+  }
+
+  const allVids = new Set();
+  calls.forEach((c) => {
+    if (c.vid) allVids.add(c.vid);
+    if (c._phHash && vidsByHash[c._phHash]) vidsByHash[c._phHash].forEach((v) => allVids.add(v));
+    if (c.phone_key && vidsByHash[c.phone_key]) vidsByHash[c.phone_key].forEach((v) => allVids.add(v));
+  });
+
+  const evByVid = {};
+  const vidList = Array.from(allVids);
+  if (vidList.length) {
+    for (let i = 0; i < vidList.length; i += 80) {
+      try {
+        const ev = await sbFetch("web_events?select=vid,at,kind,channel,source,medium,campaign,fbclid,gclid,brand&vid=in." + encodeURIComponent("(" + vidList.slice(i, i + 80).map(q).join(",") + ")") + "&order=at.desc&limit=5000");
+        (ev || []).forEach((e) => { (evByVid[e.vid] = evByVid[e.vid] || []).push(e); });
+      } catch (e) { errors.push("web_events: " + e.message); break; }
+    }
+  }
+
+  // 3. Brand fallback from meta_ad_rows
+  const campsToBrand = Array.from(new Set(calls.map((c) => c.campaign).filter(Boolean).concat(
+    Object.values(evByVid).flat().map((e) => e.campaign).filter(Boolean))));
+  const campBrand = {};
+  for (let i = 0; i < campsToBrand.length; i += 40) {
+    try {
+      const rows = await sbFetch("meta_ad_rows?select=campaign,brand&brand=neq.&campaign=in." + encodeURIComponent("(" + campsToBrand.slice(i, i + 40).map(q).join(",") + ")") + "&limit=5000");
+      (rows || []).forEach((r) => { if (r.brand && r.brand !== "Unmapped") campBrand[r.campaign.toLowerCase()] = r.brand; });
+    } catch (e) { /* optional */ }
+  }
+  const brandOf = (t) => campBrand[String(t || "").toLowerCase()] || kwBrand(t);
+
+  let matchedClicks = 0;
+  const out = calls.map((c) => {
+    const vids = new Set();
+    if (c.vid) vids.add(c.vid);
+    if (c._phHash && vidsByHash[c._phHash]) vidsByHash[c._phHash].forEach((v) => vids.add(v));
+    if (c.phone_key && vidsByHash[c.phone_key]) vidsByHash[c.phone_key].forEach((v) => vids.add(v));
+
+    const callMs = Date.parse(c.started_at.replace(" ", "T") + "Z") - D.tzMs();
+    const minMs = isFinite(callMs) ? callMs - 90 * 864e5 : -Infinity;
+    const maxMs = isFinite(callMs) ? callMs + 5 * 60000 : Infinity;
+
+    const matchedEv = [];
+    vids.forEach((v) => {
+      (evByVid[v] || []).forEach((e) => {
+        const at = Date.parse(e.at);
+        if (!isFinite(at) || (at >= minMs && at <= maxMs)) matchedEv.push({ at: isFinite(at) ? at : 0, e });
+      });
+    });
+    matchedEv.sort((a, b) => b.at - a.at);
+
+    const firstAttr = (fn) => { for (const x of matchedEv) { const v = clean(fn(x.e)); if (v) return v; } return ""; };
+    const vid = c.vid || firstAttr((e) => e.vid) || (vids.size ? Array.from(vids)[0] : "");
+    const gclid = c.gclid || firstAttr((e) => e.gclid);
+    const fbclid = c.fbclid || firstAttr((e) => e.fbclid);
+    const utmSource = c.utm_source || firstAttr((e) => e.source);
+    const utmMedium = c.utm_medium || firstAttr((e) => e.medium);
+    const utmCampaign = c.utm_campaign || firstAttr((e) => e.campaign);
+    const campaign = c.campaign || utmCampaign;
+    const evBrand = firstAttr((e) => e.brand);
+    const brand = c.brand || (campaign ? brandOf(campaign) : evBrand) || "";
+
+    if (matchedEv.length > 0 || gclid || fbclid) matchedClicks++;
+
+    return {
+      call_id: c.call_id,
+      vid,
+      phone_key: c.phone_key,
+      brand,
+      campaign,
+      gclid,
+      fbclid,
+      utm_source: utmSource,
+      utm_medium: utmMedium,
+      utm_campaign: utmCampaign,
+      duration_sec: c.duration_sec,
+      disposition: c.disposition,
+      direction: c.direction,
+      recording_url: c.recording_url,
+      started_at: c.started_at,
+    };
+  });
+
+  // 4. Upsert into call_events
+  let saved = 0;
+  for (let i = 0; i < out.length; i += 500) {
+    const chunk = out.slice(i, i + 500);
+    try {
+      await sbFetch("call_events?on_conflict=call_id", {
+        method: "POST",
+        headers: { prefer: "resolution=merge-duplicates,return=minimal" },
+        body: JSON.stringify(chunk)
+      });
+      saved += chunk.length;
+    } catch (e) {
+      errors.push("call_events: " + e.message);
+    }
+  }
+
+  return { received: items.length, saved, matched_clicks: matchedClicks, errors };
+}
+
 /* Schedule and timing check for auto-sync */
 async function isDueToSync(S, service) {
   const pfx = service === "meta" ? "meta" : service === "google" ? "google" : "crm";
@@ -382,10 +608,15 @@ async function isDueToSync(S, service) {
   const curMin = d.getUTCMinutes();
   const curDay = d.getUTCDay(); // 0 = Sun, 1 = Mon ... 6 = Sat
 
-  // Check working hours if enabled
+  // Check working hours if enabled (reads S.workHours { start, end, days }, default Mon-Sat 10-21)
   if (syncHours === "working") {
-    const isWorking = curHour >= 9 && curHour < 21 && curDay >= 1 && curDay <= 6;
-    if (!isWorking) return { due: false, reason: "Outside working hours (" + curHour + ":00, day " + curDay + ")" };
+    const wh = (S && S.workHours) || {};
+    const a = Number(wh.start), start = isFinite(a) && a >= 0 && a < 24 ? a : 10;
+    const b = Number(wh.end), end = isFinite(b) && b > start && b <= 24 ? b : 21;
+    const days = Array.isArray(wh.days) && wh.days.length ? wh.days.map(Number) : [1, 2, 3, 4, 5, 6];
+    const curHourDec = curHour + curMin / 60;
+    const isWorking = curHourDec >= start && curHourDec < end && days.indexOf(curDay) >= 0;
+    if (!isWorking) return { due: false, reason: "Outside working hours (" + curHour + ":" + pad(curMin) + ", day " + curDay + ")" };
   }
 
   // Check frequency schedule
@@ -404,6 +635,7 @@ async function isDueToSync(S, service) {
 module.exports = {
   fetchCrmLeads,
   ingestLeads,
+  ingestCalls,
   syncCrm,
   crmAccounts,
   crmAccountStatus,

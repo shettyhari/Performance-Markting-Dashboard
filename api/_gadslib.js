@@ -99,4 +99,13 @@ async function uploadClickConversions(customerId, conversions, via) {
     body: JSON.stringify({ conversions: conversions || [], partialFailure: true })
   }, via);
 }
-module.exports = { VER, configured, digits, accessToken, search, listAccounts, campaignDaily, uploadClickConversions, n };
+/* offline conversion adjustment upload (e.g. RESTATEMENT): updates previously uploaded conversions in Google Ads */
+async function uploadConversionAdjustments(customerId, adjustments, via) {
+  const cid = digits(customerId);
+  if (!cid) throw new Error("No customerId provided for conversion adjustment upload");
+  return await call("/customers/" + cid + ":uploadConversionAdjustments", {
+    method: "POST",
+    body: JSON.stringify({ conversionAdjustments: adjustments || [], partialFailure: true })
+  }, via);
+}
+module.exports = { VER, configured, digits, accessToken, search, listAccounts, campaignDaily, uploadClickConversions, uploadConversionAdjustments, n };

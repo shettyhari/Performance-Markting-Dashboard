@@ -122,7 +122,7 @@ create table if not exists public.org_settings (
 -- per-workspace tokens (Meta, Conversions API, audiences, Google): the value is encrypted in vault.secrets; this row only says it exists
 create table if not exists public.org_secrets (
   org_id     uuid not null default private.current_org() references public.organizations (id) on delete cascade,
-  key        text not null check (key in ('meta_access_token', 'meta_capi_token', 'meta_audience_token', 'google_refresh_token', 'google_login_customer_id', 'crm_api_key', 'ai_anthropic_key', 'ai_openai_key', 'ai_gemini_key', 'ai_compatible_key') or key ~ '^crm_api_key_[a-z0-9]{1,16}$'),
+  key        text not null check (key in ('meta_access_token', 'meta_capi_token', 'meta_audience_token', 'google_refresh_token', 'google_login_customer_id', 'crm_api_key', 'ai_anthropic_key', 'ai_openai_key', 'ai_gemini_key', 'ai_compatible_key', 'alert_tg_token', 'alert_wa_key', 'alert_webhook_url') or key ~ '^crm_api_key_[a-z0-9]{1,16}$'),
   vault_id   uuid not null,
   last4      text not null default '',
   updated_by text,
@@ -132,7 +132,7 @@ create table if not exists public.org_secrets (
 
 alter table public.org_secrets drop constraint if exists org_secrets_key_check;
 -- extra TeleCRM workspaces keep their keys as crm_api_key_<id> (Settings › Data connections › CRM)
-alter table public.org_secrets add constraint org_secrets_key_check check (key in ('meta_access_token', 'meta_capi_token', 'meta_audience_token', 'google_refresh_token', 'google_login_customer_id', 'crm_api_key', 'ai_anthropic_key', 'ai_openai_key', 'ai_gemini_key', 'ai_compatible_key') or key ~ '^crm_api_key_[a-z0-9]{1,16}$');
+alter table public.org_secrets add constraint org_secrets_key_check check (key in ('meta_access_token', 'meta_capi_token', 'meta_audience_token', 'google_refresh_token', 'google_login_customer_id', 'crm_api_key', 'ai_anthropic_key', 'ai_openai_key', 'ai_gemini_key', 'ai_compatible_key', 'alert_tg_token', 'alert_wa_key', 'alert_webhook_url') or key ~ '^crm_api_key_[a-z0-9]{1,16}$');
 
 -- Ask Qlarity per workspace (owners only): which provider and model answer. The provider's key is in org_secrets (ai_<provider>_key).
 -- Separate from org_settings on purpose: editors can change settings, and a custom address there could send the key elsewhere.
@@ -362,6 +362,52 @@ create table if not exists public.audience_members (
   primary key (org_id, k, lead_id),
   foreign key (org_id, k) references public.audience_lists (org_id, k) on delete cascade
 );
+create table if not exists public.gads_offline_events (
+  id bigserial primary key,
+  org_id uuid not null references public.organizations (id) on delete cascade,
+  lead_id text not null,
+  stage text not null,
+  brand text not null default '',
+  campaign text not null default '',
+  customer_id text not null default '',
+  conversion_action text not null default '',
+  event_name text not null default '',
+  gclid text not null default '',
+  status text not null,
+  detail text not null default '',
+  conversion_time text not null default '',
+  sent_at timestamptz,
+  attempts int not null default 0,
+  adjusted_value numeric,
+  adjusted_at timestamptz,
+  adjustment_status text not null default '',
+  created_at timestamptz not null default now(),
+  constraint gads_offline_events_key unique (org_id, lead_id, stage)
+);
+create index if not exists gads_offline_events_created on public.gads_offline_events (org_id, created_at desc);
+create table if not exists public.call_events (
+  id bigserial primary key,
+  org_id uuid not null references public.organizations (id) on delete cascade,
+  call_id text not null,
+  vid text not null default '',
+  phone_key text not null default '',
+  brand text not null default '',
+  campaign text not null default '',
+  gclid text not null default '',
+  fbclid text not null default '',
+  utm_source text not null default '',
+  utm_medium text not null default '',
+  utm_campaign text not null default '',
+  duration_sec int not null default 0,
+  disposition text not null default '',
+  direction text not null default 'inbound',
+  recording_url text not null default '',
+  started_at timestamp not null default now(),
+  created_at timestamptz not null default now(),
+  constraint call_events_key unique (org_id, call_id)
+);
+create index if not exists call_events_phone on public.call_events (org_id, phone_key);
+create index if not exists call_events_started on public.call_events (org_id, started_at desc);
 
 -- =====================================================================
 -- 3. Row level security
@@ -371,7 +417,8 @@ declare t text;
 begin
   foreach t in array array['organizations', 'org_members', 'org_settings', 'org_secrets', 'org_api_keys', 'uploads', 'meta_ad_rows', 'crm_leads',
                            'google_ad_rows', 'change_log', 'user_prefs', 'alert_state', 'alert_log', 'meta_activity', 'alert_issues',
-                           'capi_events', 'web_events', 'web_identities', 'audience_lists', 'audience_members'] loop
+                           'capi_events', 'web_events', 'web_identities', 'audience_lists', 'audience_members',
+                           'gads_offline_events', 'call_events'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on public.%I from anon', t);
   end loop;
@@ -395,7 +442,8 @@ begin
     execute format('grant select on public.%I to authenticated', t);
   end loop;
   -- server only (read through /api/*)
-  foreach t in array array['alert_state', 'alert_log', 'meta_activity', 'alert_issues', 'capi_events', 'web_events', 'web_identities', 'audience_lists', 'audience_members'] loop
+  foreach t in array array['alert_state', 'alert_log', 'meta_activity', 'alert_issues', 'capi_events', 'web_events', 'web_identities', 'audience_lists', 'audience_members',
+                           'gads_offline_events', 'call_events'] loop
     execute format('revoke all on public.%I from authenticated', t);
   end loop;
 end $$;
@@ -589,7 +637,8 @@ declare o uuid := private.current_org(); v uuid; nm text; val text := btrim(coal
 begin
   if o is null or coalesce(private.org_role(o), '') <> 'admin' then raise exception 'Only workspace admins can change tokens.'; end if;
   if p_key like 'ai\_%' and not private.is_owner(o) then raise exception 'Only the workspace owner can change AI keys.'; end if;
-  if p_key not in ('meta_access_token', 'meta_capi_token', 'meta_audience_token', 'google_refresh_token', 'google_login_customer_id', 'crm_api_key', 'ai_anthropic_key', 'ai_openai_key', 'ai_gemini_key', 'ai_compatible_key')
+  if p_key not in ('meta_access_token', 'meta_capi_token', 'meta_audience_token', 'google_refresh_token', 'google_login_customer_id', 'crm_api_key', 'ai_anthropic_key', 'ai_openai_key', 'ai_gemini_key', 'ai_compatible_key',
+                   'alert_tg_token', 'alert_wa_key', 'alert_webhook_url')   -- alert channels (Settings › Alerts)
      and p_key !~ '^crm_api_key_[a-z0-9]{1,16}$' then raise exception 'Unknown token %', p_key; end if;
   select vault_id into v from public.org_secrets where org_id = o and key = p_key;
   if val = '' then

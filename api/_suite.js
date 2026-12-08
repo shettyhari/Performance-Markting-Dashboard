@@ -25,6 +25,7 @@ const istDay = (off) => D.orgDay(off);
 const addDays = (iso, d) => new Date(Date.parse(iso + "T00:00:00Z") + d * 864e5).toISOString().slice(0, 10);
 const daysIn = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / 864e5) + 1;
 const istToMs = (s) => { if (!s) return NaN; const x = String(s).replace(" ", "T").slice(0, 19); return Date.parse(x + "Z") - D.tzMs(); };   // workspace wall-clock → UTC ms
+const callMs = (s) => { if (!s) return NaN; const x = String(s).trim(); return /([Zz]|[+-]\d{2}:?\d{2})$/.test(x) ? Date.parse(x) : istToMs(x); };
 const isLeadInd = (ind) => { const t = String(ind || ""); return t === "" || /lead|form|messag|conversation|whatsapp/i.test(t); };
 function range(from, to) {
   to = DAY_RE.test(to || "") ? to : istDay(0);
@@ -161,10 +162,11 @@ function credits(touches, model, endMs) {
 }
 async function inChunks(list, size, fn) { const out = []; for (let i = 0; i < list.length; i += size) out.push(...(await fn(list.slice(i, i + size)))); return out; }
 const inList = (arr) => encodeURIComponent("(" + arr.map((s) => '"' + String(s).replace(/"/g, '\\"') + '"').join(",") + ")");
-/* touches per lead: website touches of the visitors who submitted the lead's phone / email, then the CRM's own source as the closing touch */
+/* touches per lead: website touches and call events of the visitors / phone keys for this lead, then the CRM's own source as the closing touch */
 async function journeys(S, leads) {
-  const keyOf = {}, hashes = { ph: new Set(), em: new Set() };
-  leads.forEach((L) => { const p = phHash(L.phone), e = emHash(L.email); keyOf[L.lead_id] = { p, e }; if (p) hashes.ph.add(p); if (e) hashes.em.add(e); });
+  const keyOf = {}, hashes = { ph: new Set(), em: new Set() }, phoneKeys = new Set();
+  leads.forEach((L) => { const p = phHash(L.phone), e = emHash(L.email), pk = clean(L.phone_key); keyOf[L.lead_id] = { p, e, pk };
+    if (p) hashes.ph.add(p); if (e) hashes.em.add(e); if (pk) phoneKeys.add(pk); });
   let ids = [];
   try {
     for (const t of ["ph", "em"]) if (hashes[t].size)
@@ -172,8 +174,30 @@ async function journeys(S, leads) {
   } catch (e) { ids = []; }   // tracking tables not created yet
   const vidsByKey = {}; ids.forEach((r) => { (vidsByKey[r.key_type + r.key_hash] = vidsByKey[r.key_type + r.key_hash] || new Set()).add(r.vid); });
   const allVids = Array.from(new Set(ids.map((r) => r.vid)));
-  const ev = allVids.length ? await inChunks(allVids, 80, (c) => sbFetch("web_events?select=vid,at,kind,channel,source,medium,campaign,content,term,path,host,referrer,fbclid,gclid&kind=in.(touch,form,whatsapp)&vid=in." + inList(c) + "&order=at&limit=5000")) : [];
+  let ev = [];
+  try {
+    ev = allVids.length ? await inChunks(allVids, 80, (c) => sbFetch("web_events?select=vid,at,kind,channel,source,medium,campaign,content,term,path,host,referrer,fbclid,gclid,msclkid&kind=in.(touch,form,whatsapp,call)&vid=in." + inList(c) + "&order=at&limit=5000")) : [];
+  } catch (e) { ev = []; }
   const evByVid = {}; ev.forEach((e) => { (evByVid[e.vid] = evByVid[e.vid] || []).push(e); });
+  let calls = [];
+  const callCols = "call_id,vid,phone_key,brand,campaign,gclid,fbclid,utm_source,utm_medium,utm_campaign,duration_sec,disposition,direction,recording_url,started_at";
+  try {
+    const byCall = new Map();
+    if (phoneKeys.size) {
+      const r1 = await inChunks(Array.from(phoneKeys), 80, (c) => sbFetch("call_events?select=" + callCols + "&phone_key=in." + inList(c) + "&order=started_at&limit=5000"));
+      (r1 || []).forEach((c) => byCall.set(c.call_id || (c.started_at + "|" + c.phone_key + "|" + c.vid), c));
+    }
+    if (allVids.length) {
+      const r2 = await inChunks(allVids, 80, (c) => sbFetch("call_events?select=" + callCols + "&vid=in." + inList(c) + "&order=started_at&limit=5000"));
+      (r2 || []).forEach((c) => byCall.set(c.call_id || (c.started_at + "|" + c.phone_key + "|" + c.vid), c));
+    }
+    calls = Array.from(byCall.values());
+  } catch (e) { calls = []; }   // call_events table not created yet in older DBs
+  const callsByPk = {}, callsByVid = {};
+  calls.forEach((c) => {
+    if (c.phone_key) (callsByPk[c.phone_key] = callsByPk[c.phone_key] || []).push(c);
+    if (c.vid) (callsByVid[c.vid] = callsByVid[c.vid] || []).push(c);
+  });
   const out = {};
   leads.forEach((L) => {
     const k = keyOf[L.lead_id], vids = new Set();
@@ -182,19 +206,40 @@ async function journeys(S, leads) {
     const end = istToMs(L.created_on), start = end - 90 * 864e5;
     let t = [];
     vids.forEach((v) => (evByVid[v] || []).forEach((e) => { const at = Date.parse(e.at);
-      if (e.kind === "touch" && at <= end + 5 * 60000 && at >= start) t.push({ at, channel: e.channel || "Direct", campaign: e.campaign || "", source: e.source, medium: e.medium, path: e.path, host: e.host, web: true, fbclid: e.fbclid, gclid: e.gclid }); }));
+      if (!isFinite(at) || at > end + 5 * 60000 || at < start) return;
+      if (e.kind === "touch") t.push({ at, channel: e.channel || "Direct", campaign: e.campaign || "", source: e.source, medium: e.medium, path: e.path, host: e.host, web: true, kind: "touch", fbclid: e.fbclid, gclid: e.gclid });
+      else if (e.kind === "call") {
+        const hasSrc = !!(e.fbclid || e.gclid || e.msclkid || e.source || e.medium || e.referrer);
+        t.push({ at, channel: hasSrc ? channelOf(e) : "Phone call", campaign: e.campaign || "", source: e.source, medium: e.medium, path: e.path, host: e.host, web: true, kind: "call", fbclid: e.fbclid, gclid: e.gclid });
+      }
+    }));
+    const leadCallMap = new Map();
+    if (k.pk) (callsByPk[k.pk] || []).forEach((c) => leadCallMap.set(c.call_id || (c.started_at + "|" + c.phone_key + "|" + c.vid), c));
+    vids.forEach((v) => (callsByVid[v] || []).forEach((c) => leadCallMap.set(c.call_id || (c.started_at + "|" + c.phone_key + "|" + c.vid), c)));
+    const leadCalls = [];
+    leadCallMap.forEach((c) => {
+      const at = callMs(c.started_at);
+      if (!isFinite(at)) return;
+      const hasSrc = !!(c.gclid || c.fbclid || c.utm_source || c.utm_medium);
+      const ch = hasSrc ? channelOf({ source: c.utm_source, medium: c.utm_medium, fbclid: c.fbclid, gclid: c.gclid }) : "Phone call";
+      const item = { at, channel: ch, campaign: c.campaign || c.utm_campaign || "", source: c.utm_source || "", medium: c.utm_medium || "", fbclid: c.fbclid || "", gclid: c.gclid || "",
+        kind: "call", call: true, callId: c.call_id || "", durationSec: Number(c.duration_sec) || 0, disposition: c.disposition || "", direction: c.direction || "inbound", recordingUrl: c.recording_url || "" };
+      leadCalls.push(item);
+      if (at <= end + 5 * 60000 && at >= start) t.push(item);
+    });
+    leadCalls.sort((a, b) => a.at - b.at);
     t.sort((a, b) => a.at - b.at);
-    if (L.campaign) t.push({ at: end, channel: "Meta Ads", campaign: L.campaign, adset: L.adset, ad: L.ad, crm: true });
-    else if (!t.length) t.push({ at: end, channel: channelOfLead(L), campaign: "", crm: true });
-    t = t.filter((x, i) => i === 0 || !(x.channel === t[i - 1].channel && x.campaign === t[i - 1].campaign));   // repeat visits from the same source count once
-    out[L.lead_id] = { touches: t, web: vids.size > 0 };
+    if (L.campaign) t.push({ at: end, channel: "Meta Ads", campaign: L.campaign, adset: L.adset, ad: L.ad, crm: true, kind: "crm" });
+    else if (!t.length) t.push({ at: end, channel: channelOfLead(L), campaign: "", crm: true, kind: "crm" });
+    t = t.filter((x, i) => i === 0 || x.kind === "call" || t[i - 1].kind === "call" || !(x.channel === t[i - 1].channel && x.campaign === t[i - 1].campaign));   // repeat visits from the same source count once
+    out[L.lead_id] = { touches: t, web: vids.size > 0, calls: leadCalls };
   });
   return out;
 }
 async function attribution(S, opt) {
   const R = range(opt.from, opt.to), model = MODELS[opt.model] ? opt.model : "last", level = opt.by === "campaign" ? "campaign" : "channel";
   const brandOf = brander(S), W = wonSet(S), wonOn = W.size > 0;
-  const [leadsAll, meta, goog] = await Promise.all([crmLeads(R.from, R.to, "phone,email"), metaRows(R.from, R.to), googleRows(R.from, R.to)]);
+  const [leadsAll, meta, goog] = await Promise.all([crmLeads(R.from, R.to, "phone,email,phone_key"), metaRows(R.from, R.to), googleRows(R.from, R.to)]);
   const campBrand = {}; meta.forEach((r) => { campBrand[lc(r.campaign)] = r.brand || brandOf(r.campaign); });
   const listed = new Set(S.brands || []), keep = (b) => (opt.brand ? b === opt.brand : listed.has(b));   // like every total: listed brands only
   const leads = leadsAll.filter((L) => { L.b = L.campaign ? (campBrand[lc(L.campaign)] || L.brand || brandOf(L.campaign)) : (L.brand || "No campaign"); return keep(L.b); });
@@ -235,14 +280,18 @@ async function attribution(S, opt) {
     rows: list, paths: pathList, models: MODELS };
 }
 async function journey(S, leadId) {
-  const rows = await sbFetch("crm_leads?select=lead_id,created_on,lead_source,campaign,adset,ad,status,brand,is_ql,owner,manager,first_call,tat_min,phone,email,fb_lead_id&lead_id=eq." + encodeURIComponent(leadId));
+  const rows = await sbFetch("crm_leads?select=lead_id,created_on,lead_source,campaign,adset,ad,status,brand,is_ql,owner,manager,first_call,tat_min,phone,email,phone_key,fb_lead_id&lead_id=eq." + encodeURIComponent(leadId));
   const L = rows && rows[0]; if (!L) return null;
   const J = await journeys(S, [L]);
   let capi = []; try { capi = await sbFetch("capi_events?select=stage,event_name,status,detail,match_keys,sent_at,created_at&lead_id=eq." + encodeURIComponent(leadId) + "&order=id"); } catch (e) {}
-  const W = wonSet(S);
+  const W = wonSet(S), end = istToMs(L.created_on), j = J[L.lead_id];
+  const postCalls = (j.calls || []).filter((c) => c.at > end + 5 * 60000);
+  const allTouches = j.touches.concat(postCalls).sort((a, b) => a.at - b.at);
   return { lead: { id: L.lead_id, created: L.created_on, source: L.lead_source, brand: L.brand, campaign: L.campaign, adset: L.adset, ad: L.ad, status: L.status, qualified: !!L.is_ql,
     sale: W.size ? isWon(L.status, W) : null, owner: L.owner, manager: L.manager, firstCall: L.first_call, tatMin: L.tat_min, hasPhone: !!L.phone, hasEmail: !!L.email, hasFacebookLeadId: !!L.fb_lead_id },
-    touches: J[L.lead_id].touches.map((t) => ({ at: new Date(t.at).toISOString(), channel: t.channel, campaign: t.campaign || "", adset: t.adset || "", ad: t.ad || "", source: t.source || "", medium: t.medium || "", page: t.host ? t.host + (t.path || "") : "", from: t.crm ? "CRM" : "Website" })),
+    touches: allTouches.map((t) => Object.assign({ at: new Date(t.at).toISOString(), channel: t.channel, campaign: t.campaign || "", adset: t.adset || "", ad: t.ad || "", source: t.source || "", medium: t.medium || "",
+      page: t.host ? t.host + (t.path || "") : "", from: t.call ? "Call" : t.crm ? "CRM" : "Website", kind: t.kind || (t.crm ? "crm" : "touch") },
+      t.kind === "call" ? { durationSec: t.durationSec != null ? t.durationSec : null, disposition: t.disposition || "", direction: t.direction || "", recordingUrl: t.recordingUrl || "", callId: t.callId || "" } : {})),
     sentToMeta: capi };
 }
 async function findLeads(q) {
@@ -268,6 +317,60 @@ async function trend(S, opt) {
   return { from: R.from, to: R.to, granularity: gran, brand: opt.brand || "All listed brands", rows, total: round(finish(Object.assign(total, { estRevenue: null }), S, W.size > 0)) };
 }
 
+async function signalHealth(S, days) {
+  const d = Math.min(MAX_DAYS, Math.max(1, Math.round(Number(days) || 30)));
+  const to = istDay(0), from = addDays(to, -(d - 1));
+  const brandOf = brander(S), W = wonSet(S);
+  const [leads, calls] = await Promise.all([
+    crmLeads(from, to, "phone,email,phone_key,email_key,fb_lead_id,first_call,extra"),
+    sbAll("call_events?select=call_id,vid,phone_key,gclid,fbclid,started_at&started_at=gte." + from + "&started_at=lt." + addDays(to, 1) + "&order=started_at", 50000).catch(() => [])
+  ]);
+  const J = leads.length ? await journeys(S, leads) : {};
+  let withGclid = 0, withFb = 0, withPhone = 0, withEmail = 0, slaPending = 0;
+  const byBrand = {}, listed = (S.brands || []).slice();
+  listed.forEach((b) => { byBrand[b] = { brand: b, leads: 0, ql: 0, won: 0, readyForPrimary: false }; });
+  const leadPhoneKeys = new Set();
+  leads.forEach((L) => {
+    if (L.phone_key) leadPhoneKeys.add(L.phone_key);
+    const j = J[L.lead_id] || { touches: [] };
+    const touches = j.touches || [];
+    const ex = (L.extra && typeof L.extra === "object") ? L.extra : {};
+    if (touches.some((t) => !!t.gclid) || !!(ex.gclid || ex.GCLID)) withGclid++;
+    if (clean(L.fb_lead_id) || touches.some((t) => !!t.fbclid) || !!(ex.fbclid || ex.fbc)) withFb++;
+    if (phHash(L.phone) || L.phone_key) withPhone++;
+    if (emHash(L.email) || L.email_key) withEmail++;
+    if (String(L.created_on || "").slice(0, 10) === to && (L.first_call === null || L.first_call === undefined || L.first_call === "")) slaPending++;
+    const b = L.brand || (L.campaign ? brandOf(L.campaign) : "Unmapped");
+    if (!byBrand[b]) byBrand[b] = { brand: b, leads: 0, ql: 0, won: 0, readyForPrimary: false };
+    byBrand[b].leads++;
+    if (L.is_ql) byBrand[b].ql++;
+    if (isWon(L.status, W)) byBrand[b].won++;
+  });
+  const totalLeads = leads.length;
+  const pct = (n) => (totalLeads > 0 ? Math.round((n / totalLeads) * 1000) / 10 : null);
+  const callsLogged = calls.length;
+  const callsMatched = calls.filter((c) => (c.phone_key && leadPhoneKeys.has(c.phone_key)) || !!c.vid).length;
+  const brands = listed.map((b) => byBrand[b]).concat(Object.keys(byBrand).filter((b) => listed.indexOf(b) < 0 && byBrand[b].leads > 0).map((b) => byBrand[b]));
+  brands.forEach((b) => { b.readyForPrimary = b.ql >= 25 || b.won >= 25; });
+  return {
+    days: d,
+    totalLeads,
+    withGclid,
+    withFb,
+    withPhone,
+    withEmail,
+    gclidPct: pct(withGclid),
+    fbPct: pct(withFb),
+    phonePct: pct(withPhone),
+    emailPct: pct(withEmail),
+    callsLogged,
+    callsMatched,
+    slaPending,
+    brands,
+    lagNote: "Meta and Google Ads conversion reporting can lag up to 24 hours; allow 24 hours before judging recent match rates or offline conversion counts."
+  };
+}
+
 module.exports = { DAY_RE, send, same, sbFetch, sbAll, cronAllowed, orgFromApiKey, loadSettings, clean, lc, sha, phone10, phHash, emHash, isNum, div,
   istDay, addDays, istToMs, range, brander, wonSet, isWon, dealValue, channelOf, channelOfLead, AI_NAMES, MODELS, crmLeads, metaRows, performance, attribution, journey, journeys,
-  findLeads, trend, DEFINITIONS, inList, inChunks, credits };
+  findLeads, trend, signalHealth, DEFINITIONS, inList, inChunks, credits };

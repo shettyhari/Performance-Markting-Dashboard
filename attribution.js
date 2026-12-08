@@ -31,6 +31,16 @@
       .then(function(){ delete X.busy[key]; render(); });
     return null;
   }
+  function provKey(pk, op, params){ return "prov:" + pk + "|" + op + "|" + JSON.stringify(params || {}); }
+  function loadProv(pk, op, params, force){
+    var key = provKey(pk, op, params);
+    if (!force && X.cache[key]) return X.cache[key];
+    if (X.busy[key] || (!force && X.err[key])) return null;
+    X.busy[key] = true; delete X.err[key];
+    provApi(pk, op, params).then(function(d){ X.cache[key] = d; }).catch(function(e){ X.err[key] = e.message === "NOAPI" ? "This works on the live dashboard." : (e.message || String(e)); })
+      .then(function(){ delete X.busy[key]; render(); });
+    return null;
+  }
   function errOf(op, params){ return X.err[op + "|" + JSON.stringify(params)]; }
   function ready(){ return sb.cfg && sb.status === "ready"; }
   function needDb(){ return el("section", {cls: "panel"}, el("div", {cls: "banner warn", text: "These pages read the workspace database. Sign in with your team account (Saved data › Workspace database) to use them."})); }
@@ -41,6 +51,18 @@
   function waiting(op, params, what){ var e = errOf(op, params);
     return e ? el("div", {cls: "banner warn"}, el("span", {text: "Couldn't load " + what + ": " + e + " "}), el("button", {cls: "btn ghost", type: "button", onclick: function(){ load(op, params, true); render(); }}, "Try again"))
       : el("div", {cls: "empty", text: "Loading " + what + "…"}); }
+  function waitingProv(pk, op, params, what){ var e = X.err[provKey(pk, op, params)];
+    return e ? el("div", {cls: "banner warn"}, el("span", {text: "Couldn't load " + what + ": " + e + " "}), el("button", {cls: "btn ghost", type: "button", onclick: function(){ loadProv(pk, op, params, true); render(); }}, "Try again"))
+      : el("div", {cls: "empty", text: "Loading " + what + "…"}); }
+  function fmtCallSec(sec){
+    if (!isNum(sec) || sec < 0) return "";
+    var s = Math.round(sec);
+    if (s < 60) return s + "s";
+    var m = Math.floor(s / 60), r = s % 60;
+    if (m < 60) return m + "m" + (r ? " " + r + "s" : "");
+    var h = Math.floor(m / 60), rm = m % 60;
+    return h + "h" + (rm ? " " + rm + "m" : "");
+  }
   var f1 = function(v){ return isNum(v) ? (Math.round(v * 10) / 10).toLocaleString("en-IN") : "N/A"; };
   var xRoas = function(v){ return isNum(v) ? v.toFixed(2) + "×" : "N/A"; };
   function head(title, note){ return el("div", {cls: "sec-head"}, el("h2", {text: title}), note ? el("span", {cls: "note", text: note}) : null); }
@@ -118,11 +140,26 @@
       var L = J.lead;
       box.appendChild(el("div", {cls: "kpis"}, kpi("Lead", L.id, L.created + " " + tzLabel()), kpi("Brand", L.brand || "N/A", L.campaign || L.source || ""), kpi("Status", L.status || "N/A", L.qualified ? "Qualified" : "Not qualified"),
         kpi("Sale", L.sale === null ? "N/A" : L.sale ? "Yes" : "No", L.sale === null ? "no Sale statuses ticked" : ""), kpi("First call", isNum(L.tatMin) ? fDur(L.tatMin) : "N/A", L.owner || "")));
-      box.appendChild(el("ol", {cls: "journey", style: "list-style:none;margin:0;padding:0;display:grid;gap:0;border-left:2px solid var(--line)"}, J.touches.map(function(t, i){
+      box.appendChild(el("ol", {cls: "journey jr-touches", id: "jr-touches", style: "list-style:none;margin:0;padding:0;display:grid;gap:0;border-left:2px solid var(--line)"}, J.touches.map(function(t, i){
+        var isCall = t.kind === "call" || t.from === "Call" || !!t.callId;
+        var durVal = isNum(t.durationSec) ? t.durationSec : (isNum(t.duration_sec) ? t.duration_sec : null);
+        var durTxt = durVal !== null ? fmtCallSec(durVal) : "";
+        var metaParts = [
+          isCall && t.direction ? t.direction : "",
+          durTxt ? "duration " + durTxt : "",
+          t.disposition ? "disposition " + t.disposition : "",
+          t.adset, t.ad,
+          t.source && "source " + t.source,
+          t.medium && "medium " + t.medium,
+          t.page
+        ].filter(Boolean);
         return el("li", {style: "padding:10px 14px;position:relative;border-bottom:1px solid var(--line)"},
-          el("div", {cls: "eyebrow", text: (i + 1) + " · " + t.at.replace("T", " ").slice(0, 16) + " UTC · " + t.from}),
-          el("div", {style: "font-weight:600", text: t.channel + (t.campaign ? " · " + t.campaign : "")}),
-          el("div", {cls: "small", text: [t.adset, t.ad, t.source && "source " + t.source, t.medium && "medium " + t.medium, t.page].filter(Boolean).join(" · ")})); })));
+          el("div", {cls: "eyebrow", text: (i + 1) + " · " + (t.at ? t.at.replace("T", " ").slice(0, 16) + " UTC" : "") + (t.from ? " · " + t.from : "")}),
+          el("div", {style: "font-weight:600;display:flex;align-items:center;gap:6px;flex-wrap:wrap"},
+            el("span", {text: (t.channel || (isCall ? "Phone call" : "")) + (t.campaign ? " · " + t.campaign : "")}),
+            isCall ? el("span", {cls: "pill mut", text: t.direction ? "Call · " + t.direction : "Call"}) : null),
+          metaParts.length ? el("div", {cls: "small", text: metaParts.join(" · ")}) : null,
+          t.recordingUrl && /^https?:\/\//i.test(String(t.recordingUrl)) ? el("div", {cls: "small"}, el("a", {href: t.recordingUrl, target: "_blank", rel: "noopener", cls: "linkbtn", text: "Recording ↗"})) : null); })));
       if (J.touches.length === 1 && J.touches[0].from === "CRM") box.appendChild(el("p", {cls: "small", text: "Only the CRM's own source is known for this lead. Website visits appear here once lp-track.js is on the site and the visitor submits a form with the same phone or email."}));
       box.appendChild(head("Sent to Meta", null));
       box.appendChild(table("jr-capi", [{k: "stage", label: "Stage", t: "text", get: function(r){ return r.stage === "won" ? "Sale" : "Qualified"; }}, {k: "event_name", label: "Event", t: "text"}, {k: "status", label: "Result", t: "text"},
@@ -343,7 +380,7 @@
   var baseRender = render;
   render = function(){ var r = baseRender.apply(this, arguments); try { aiwDraw(false); } catch (e) { if (window.console) console.warn("Ask Qlarity:", e); } return r; };
 
-  /* ================= Sync & tracking (Conversions API log, audiences, website tracking health) ================= */
+  /* ================= Sync & tracking (Conversions API log, Google OCI, signal health, audiences, website tracking) ================= */
   function viewSync(){
     if (!ready()) return needDb();
     var box = el("section", {cls: "panel"});
@@ -363,6 +400,90 @@
       box.appendChild(table("capi-ev", [{k: "created_at", label: "When", t: "text", get: function(r){ return (r.sent_at || r.created_at || "").replace("T", " ").slice(0, 16); }}, {k: "lead_id", label: "Lead", t: "text"},
         {k: "brand", label: "Brand", t: "text"}, {k: "event_name", label: "Event", t: "text"}, {k: "status", label: "Result", t: "text", render: function(r){ return el("span", {cls: "pill " + (r.status === "sent" ? "good" : r.status === "failed" ? "bad" : "mut"), text: r.status}); }},
         {k: "match_keys", label: "Matched with", t: "text"}, {k: "detail", label: "Detail", t: "text", cls: "remarks"}], C.events, {empty: "No events yet."}));
+    }
+
+    var G = loadProv("google", "offline-status", {days: 7});
+    box.appendChild(head("Sent to Google Ads (Offline Conversions)", "Qualified leads, calls and sales with a Google click id (GCLID) sent back to Google Ads, with optional value restatement on Won deals. Last 7 days."));
+    if (!G) box.appendChild(waitingProv("google", "offline-status", {days: 7}, "the Google Ads offline conversions log"));
+    else {
+      var gf = G.config || {}, gev = G.events || [], gsum = G.summary || [];
+      var gSent = gev.filter(function(e){ return e.status === "sent"; }).length;
+      var gFail = gev.filter(function(e){ return e.status === "failed"; }).length;
+      var gSkip = gev.filter(function(e){ return e.status === "skipped"; }).length;
+      var gRest = gev.filter(function(e){ return e.adjustment_status === "restated" || e.adjustment_status === "sent"; }).length;
+      box.appendChild(el("div", {cls: "kpis"},
+        kpi("Status", gf.enabled ? "On" : "Off", gf.enabled ? "runs with Google Ads sync" : "Settings › Attribution & sync"),
+        kpi("Token", G.tokenSet || G.configured ? "Set" : "Missing", "Settings › Workspace › Tokens"),
+        kpi("Sent", fInt(gSent), gf.useRestatement && gRest ? fInt(gRest) + " restated" : "events"),
+        kpi("Failed", fInt(gFail), "retried up to 3 times", gFail ? "bad" : ""),
+        kpi("Skipped", fInt(gSkip), "no account/action or no GCLID")));
+      if (canEdit()) box.appendChild(el("div", null, el("button", {cls: "btn ghost", type: "button", id: "gads-oci-run", onclick: function(){
+        var b = document.getElementById("gads-oci-run"); b.disabled = true; b.textContent = "Sending…";
+        provApi("google", "offline-conversions", {force: "1"}).then(function(d){
+          toast(d.skipped || d.note || (d.error ? "Error: " + d.error : ("Sent " + (d.sent || 0) + (d.restated ? ", restated " + d.restated : "") + (d.failed ? ", failed " + d.failed : ""))));
+          loadProv("google", "offline-status", {days: 7}, true);
+          render();
+        }).catch(function(e){ toast(e.message); render(); });
+      }}, "Send now")));
+      box.appendChild(table("gads-sum", [
+        {k: "brand", label: "Brand", t: "text", cls: "name"},
+        {k: "stage", label: "Stage", t: "text", get: function(r){ return r.stage === "won" ? "Sale" : r.stage === "call" ? "Call" : "Qualified"; }},
+        {k: "sent", label: "Sent", t: "int"},
+        {k: "failed", label: "Failed", t: "int"},
+        {k: "skipped", label: "Skipped", t: "int"},
+        {k: "restated", label: "Restated", t: "int", get: function(r){ return isNum(r.restated) ? r.restated : 0; }}
+      ], gsum, {empty: "Nothing sent in the last 7 days."}));
+      box.appendChild(table("gads-ev", [
+        {k: "created_at", label: "When", t: "text", get: function(r){ return (r.sent_at || r.created_at || "").replace("T", " ").slice(0, 16); }},
+        {k: "lead_id", label: "Lead", t: "text"},
+        {k: "brand", label: "Brand", t: "text"},
+        {k: "event_name", label: "Event", t: "text", get: function(r){ return r.event_name || (r.stage === "won" ? "Sale" : r.stage === "call" ? "Call" : "Qualified"); }},
+        {k: "status", label: "Result", t: "text", render: function(r){ return el("span", {cls: "pill " + (r.status === "sent" ? "good" : r.status === "failed" ? "bad" : "mut"), text: r.status}); }},
+        {k: "gclid", label: "GCLID", t: "text", get: function(r){ return r.gclid ? (r.gclid.length > 16 ? r.gclid.slice(0, 14) + "…" : r.gclid) : ""; }},
+        {k: "adjustment_status", label: "Restatement", t: "text", get: function(r){ return r.adjustment_status ? r.adjustment_status + (isNum(r.adjusted_value) ? " (" + fINR(r.adjusted_value) + ")" : "") : ""; }},
+        {k: "detail", label: "Detail", t: "text", cls: "remarks"}
+      ], gev, {empty: "No events yet."}));
+    }
+
+    var SH = load("signal-health", {days: 30});
+    box.appendChild(head("Signal health & rollout readiness", "Match-key coverage and 30-day conversion volume per brand. Platforms generally need 25–30 qualified leads or sales per month before switching primary campaign optimization from raw Leads to QL/Sale."));
+    if (!SH) box.appendChild(waiting("signal-health", {days: 30}, "signal health"));
+    else {
+      var sigPct = function(pct, count, total){
+        if (!total || !isNum(total)) return "N/A";
+        if (isNum(pct)) return (pct > 1 ? pct.toFixed(1) + "%" : fPct(pct));
+        if (isNum(count)) return fPct(count / total);
+        return "N/A";
+      };
+      var sigSub = function(count, total){ return isNum(count) && isNum(total) ? fInt(count) + " of " + fInt(total) + " leads" : ""; };
+      box.appendChild(el("div", {cls: "kpis"},
+        kpi("% GCLID", sigPct(SH.gclidPct, SH.withGclid, SH.totalLeads), sigSub(SH.withGclid, SH.totalLeads)),
+        kpi("% FBC / Lead ID", sigPct(SH.fbPct, SH.withFb, SH.totalLeads), sigSub(SH.withFb, SH.totalLeads)),
+        kpi("% Phone", sigPct(SH.phonePct, SH.withPhone, SH.totalLeads), sigSub(SH.withPhone, SH.totalLeads)),
+        kpi("% Email", sigPct(SH.emailPct, SH.withEmail, SH.totalLeads), sigSub(SH.withEmail, SH.totalLeads)),
+        isNum(SH.callsLogged) ? kpi("Calls logged", fInt(SH.callsLogged), isNum(SH.callsMatched) ? fInt(SH.callsMatched) + " matched to click/visitor" : "last 30 days") : null,
+        isNum(SH.slaPending) ? kpi("Untouched today", fInt(SH.slaPending), "without first call", SH.slaPending > 0 ? "warn" : "good") : null));
+      box.appendChild(el("div", {cls: "banner warn", style: "margin:8px 0 12px"},
+        el("div", null,
+          el("b", {text: "24-hour reporting lag advisory: "}),
+          el("span", {text: SH.lagNote || "Allow at least 24 hours for Meta and Google Ads offline conversion reporting and match rates to settle before evaluating performance or switching optimization goals."}))));
+      var brandRows = (SH.brands || []).map(function(b){
+        var ql = isNum(b.ql) ? b.ql : 0, won = isNum(b.won) ? b.won : 0, best = Math.max(ql, won);
+        var readyFlag = typeof b.readyForPrimary === "boolean" ? b.readyForPrimary : best >= 25;
+        return Object.assign({}, b, {readyForPrimary: readyFlag});
+      });
+      box.appendChild(table("sig-brands", [
+        {k: "brand", label: "Brand", t: "text", cls: "name"},
+        {k: "leads", label: "30d Leads", t: "int"},
+        {k: "ql", label: "30d QL", t: "int"},
+        {k: "won", label: "30d Sales", t: "int"},
+        {k: "readyForPrimary", label: "Rollout readiness (25–30/mo)", t: "text", render: function(r){
+          var best = Math.max(r.ql || 0, r.won || 0);
+          var cls = r.readyForPrimary ? "good" : best >= 15 ? "warn" : "mut";
+          var txt = r.readyForPrimary ? "Ready for QL/Sale optimization" : best >= 15 ? "Approaching (" + best + "/25)" : "Keep raw Leads (< 25/mo)";
+          return el("span", {cls: "pill " + cls, text: txt});
+        }}
+      ], brandRows, {empty: "No brands with CRM leads in the last 30 days."}));
     }
     var T = load("tracking-status", {days: 7});
     box.appendChild(head("Website tracking", "Visits and form fills recorded by lp-track.js on your sites (last 7 days)."));
@@ -389,7 +510,7 @@
   /* ================= Settings › Attribution & sync ================= */
   function setGrowth(h){
     var S = state.settings, ed = canEdit() || !sb.cfg;
-    var cap = S.capi || {}, trk = S.tracking || {}, aud = S.audiences || {}, ai = S.ai || {}, dv = S.dealValue || {};
+    var cap = S.capi || {}, gads = S.googleConversions || {}, trk = S.tracking || {}, aud = S.audiences || {}, ai = S.ai || {}, dv = S.dealValue || {};
     var wrap = el("div", {style: "display:grid;gap:18px"});
     var inputs = {};
     var num = function(id, label, v, hint){ var i = el("input", {type: "number", id: id, min: "0", step: "1", value: isNum(Number(v)) && v !== "" && v !== undefined ? v : "", disabled: ed ? null : true}); inputs[id] = i;
@@ -414,6 +535,31 @@
         txt("capi-ds", "Default dataset (pixel) id", cap.dataset || "", "Used for brands without their own."), txt("capi-test", "Test event code (optional)", cap.testCode || "", "From Events Manager › Test events. Remove it to go live.")]),
       chk("capi-ql", "Send qualified leads", cap.sendQl !== false), chk("capi-won", "Send sales", cap.sendWon !== false, "Needs statuses ticked as Sale."),
       grid(brands.map(function(b, i){ return txt("capi-b-" + i, b + " · dataset id", (cap.datasets || {})[b] || ""); }))));
+
+    var gadsBrandNodes = brands.length ? [el("div", {cls: "small", style: "margin-top:4px;font-weight:600", text: "Per-brand Google Ads customer ID & conversion action IDs (optional overrides)"})].concat(brands.map(function(b, i){
+      var ac = (gads.accounts || {})[b];
+      var acVal = ac && typeof ac === "object" ? (ac.id || "") : (ac || "");
+      var act = (gads.actions || {})[b];
+      var actQl = act && typeof act === "object" ? (act.ql || "") : (typeof act === "string" ? act : "");
+      var actWon = act && typeof act === "object" ? (act.won || "") : "";
+      return el("div", {style: "border-top:1px solid var(--line-soft);padding-top:10px;margin-top:4px"},
+        grid([
+          txt("gads-acc-" + i, b + " · Google Ads customer ID", acVal),
+          txt("gads-aql-" + i, b + " · Qualified Lead action ID", actQl),
+          txt("gads-awon-" + i, b + " · Converted Sale action ID", actWon)
+        ]));
+    })) : [];
+    wrap.appendChild(h.card("Google Ads Offline Conversions (OCI)", "Along with Google Ads sync, qualified leads and sales with a Google click id (GCLID) are sent back to Google Ads so Smart Bidding optimizes for real buyers. Configure imported click conversion actions in Google Ads › Goals › Conversions.",
+      chk("gads-on", "Send to Google Ads", gads.enabled),
+      grid([
+        txt("gads-since", "Send leads created from", gads.since || "", "Older leads are never sent (defaults to last 28 days if blank).", "date"),
+        txt("gads-ql-id", "Qualified Lead conversion action ID", gads.actionQl || "", "Numeric ID or customers/{cid}/conversionActions/{id}."),
+        txt("gads-won-id", "Converted Sale conversion action ID", gads.actionWon || "", "Numeric ID or customers/{cid}/conversionActions/{id}.")
+      ]),
+      chk("gads-ql", "Send qualified leads", gads.sendQl !== false),
+      chk("gads-won", "Send sales", gads.sendWon !== false, "Needs statuses ticked as Sale."),
+      chk("gads-restate", "Use conversion value restatement on Won deals", !!gads.useRestatement, "When an uploaded Qualified Lead later becomes a Sale with a deal value, adjust its value in Google Ads."),
+      gadsBrandNodes.length ? el("div", null, gadsBrandNodes) : null));
 
     var origin = location.origin;
     wrap.appendChild(h.card("Website tracking", "Add the snippet to every page of each of your websites (before </body>). It records where visits come from — ads, Google, ChatGPT and other AI search, WhatsApp — and links them to the CRM lead by the phone or email typed in the form. Only the sites listed here are accepted. Tell visitors about it in your privacy notice; set window.LP_TRACK_CONSENT = false to switch it off for someone who declines.",
@@ -446,6 +592,14 @@
     var dv = {}; brands.forEach(function(b, i){ var x = v("dv-" + i); if (x !== ""){ var n = Number(x); if (isFinite(n) && n > 0) dv[b] = n; else bad.push(b + " deal value"); } });
     var ds = {}; brands.forEach(function(b, i){ var x = v("capi-b-" + i).replace(/\D+/g, ""); if (x) ds[b] = x; });
     if (on("capi-on") && !/^\d{4}-\d{2}-\d{2}$/.test(v("capi-since"))) bad.push("“Send leads created from” date");
+    var gAcc = {}, gAct = {};
+    brands.forEach(function(b, i){
+      var ac = v("gads-acc-" + i).replace(/\D+/g, "");
+      if (ac) gAcc[b] = ac;
+      var aql = v("gads-aql-" + i), awon = v("gads-awon-" + i);
+      if (aql || awon){ gAct[b] = {}; if (aql) gAct[b].ql = aql; if (awon) gAct[b].won = awon; }
+    });
+    if (v("gads-since") && !/^\d{4}-\d{2}-\d{2}$/.test(v("gads-since"))) bad.push("Google Ads “Send leads created from” date");
     var lines = function(id){ return v(id).split(/\n+/).map(function(s){ return s.trim(); }).filter(Boolean); };
     var costs = []; lines("costs").forEach(function(l){ var p = l.split("|").map(function(s){ return s.trim(); }), amt = Number(String(p[2] || "").replace(/[₹,\s]/g, ""));
       if (p[0] && /^\d{4}-\d{2}$/.test(p[1] || "") && isFinite(amt) && amt > 0) costs.push({channel: p[0], month: p[1], amount: amt, brand: p[3] || ""}); else bad.push("cost line “" + l + "”"); });
@@ -453,6 +607,8 @@
     S.dealValue = dv;
     S.capi = {enabled: on("capi-on"), since: v("capi-since"), windowDays: Number(v("capi-win")) || 28, qlEvent: v("capi-qlev") || "Qualified Lead", wonEvent: v("capi-wonev") || "Converted",
       dataset: v("capi-ds").replace(/\D+/g, ""), testCode: v("capi-test"), sendQl: on("capi-ql"), sendWon: on("capi-won"), datasets: ds};
+    S.googleConversions = {enabled: on("gads-on"), since: v("gads-since"), actionQl: v("gads-ql-id"), actionWon: v("gads-won-id"),
+      sendQl: on("gads-ql"), sendWon: on("gads-won"), useRestatement: on("gads-restate"), accounts: gAcc, actions: gAct};
     S.tracking = {enabled: on("trk-on"), domains: lines("trk-dom").map(function(d){ return d.toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, ""); }), customChannels: lines("trk-cust").map(function(d){ return d.toLowerCase(); })};
     S.channelCosts = costs;
     S.audiences = {enabled: on("aud-on"), lists: ["ql", "won", "all"].filter(function(k){ return on("aud-" + k); }), lookbackDays: Number(v("aud-days")) || 180};
@@ -657,9 +813,9 @@
   PAGE_INFO.attribution = ["Attribution", "Which channels and campaigns really produce leads, qualified leads and sales, under the attribution model you pick."];
   PAGE_INFO.journeys = ["Lead journeys", "Every touch of one lead, from the first click to the CRM, and what was sent to Meta."];
   PAGE_INFO.builder = ["Report builder", "Group and count the loaded data any way you need; save reports for the team."];
-  PAGE_INFO.capi = ["Sync & tracking", "Conversions API events sent to Meta, website tracking health and Meta audiences."];
+  PAGE_INFO.capi = ["Sync & tracking", "Conversions sent to Meta and Google Ads, signal health, website tracking and Meta audiences."];
   EXTRA_VIEWS.attribution = viewAttribution; EXTRA_VIEWS.journeys = viewJourneys; EXTRA_VIEWS.builder = viewBuilder; EXTRA_VIEWS.capi = viewSync;
-  SET_TABS.splice(SET_TABS.length - 1, 0, ["growth", "Attribution & sync", "Deal values, sending qualified leads and sales to Meta, website tracking, channel costs, audiences, the AI digest and API access."]);
+  SET_TABS.splice(SET_TABS.length - 1, 0, ["growth", "Attribution & sync", "Deal values, Meta and Google Ads offline conversions, website tracking, channel costs, audiences, the AI digest and API access."]);
   EXTRA_SET.growth = setGrowth;
   SET_TABS.splice(SET_TABS.length - 1, 0, ["ai", "AI", "Owners only: which AI provider and model answer Ask Qlarity and write the digest, and their API keys."]);
   EXTRA_SET.ai = setAI;

@@ -11,16 +11,17 @@ const T = require("./_tg");
 const A = require("./_alertlib");
 const ACT = require("./_activity");
 const R = require("./_reports");
+const { classify } = require("./_crmlib");
 const { all, graph, VER } = require("./_metalib");
 const GRAPH = "https://graph.facebook.com/" + VER;
 
 /* ---------- settings ---------- */
 const TH = { cplUp: 30, leadDrop: 40, zeroLeadSpend: 1500, cpqlUp: 40, qlRateDrop: 30, syncMin: 80, stopSpendMin: 1000, budgetDev: 30, abnormalSpend: 60,
-  cpmUp: 40, cpcUp: 40, ctrDrop: 30, minSpend: 1000, minLeads: 5, minImpr: 5000, minCrm: 20 };
+  cpmUp: 40, cpcUp: 40, ctrDrop: 30, minSpend: 1000, minLeads: 5, minImpr: 5000, minCrm: 20, minJunkLeads: 8 };
 const SCHED = { every: 30, recapHour: 9, todayHour: -1, weeklyOn: true, weeklyDay: 1, weeklyHour: 10, remindCritical: 2, remindHigh: 6, remindMedium: 24, changeMin: "medium" };
 const TH_LABEL = { cplUp: "CPL up by (%)", leadDrop: "Lead volume down by (%)", zeroLeadSpend: "Campaign spend with 0 leads (amount)", cpqlUp: "CPQL up by (%)", qlRateDrop: "QL rate down by (%)",
   syncMin: "Meta leads reaching " + DB.crm() + " below (%)", stopSpendMin: "Campaign stopped: usual daily spend at least (amount)", budgetDev: "Spend off budget by (%)", abnormalSpend: "Spending faster than usual by (%)",
-  cpmUp: "CPM up by (%)", cpcUp: "CPC up by (%)", ctrDrop: "CTR down by (%)", minSpend: "Minimum spend to judge (amount)", minLeads: "Minimum leads to judge", minImpr: "Minimum impressions to judge", minCrm: "Minimum CRM leads to judge quality" };
+  cpmUp: "CPM up by (%)", cpcUp: "CPC up by (%)", ctrDrop: "CTR down by (%)", minSpend: "Minimum spend to judge (amount)", minLeads: "Minimum leads to judge", minImpr: "Minimum impressions to judge", minCrm: "Minimum CRM leads to judge quality", minJunkLeads: "Minimum CRM leads to detect junk bursts" };
 const sched = (S) => Object.assign({}, SCHED, (S.alerts || {}).sched || {});
 function thOf(S, brand) { const a = S.alerts || {}, g = Object.assign({}, TH, a.th || {}), b = ((a.thBrand || {})[brand]) || {}, o = {};
   Object.keys(TH).forEach((k) => { o[k] = b[k] !== undefined && b[k] !== "" && b[k] !== null && isFinite(+b[k]) ? +b[k] : +g[k]; }); return o; }
@@ -84,6 +85,12 @@ async function loadData(S, sbFetch, opt) {
   try { D.campRows = D.v2 ? await rpcAll(sbFetch, "mon_campaign_daily", { p_from: addDays(today, -8), p_excluded: exc }) : []; } catch (e) { D.campRows = []; errors.push("campaigns: " + e.message); }
   try { D.uploads = await sbFetch("uploads?select=meta_files,crm_file,uploaded_at,meta_rows,crm_rows&order=uploaded_at.desc&limit=60") || []; } catch (e) { D.uploads = []; errors.push("feeds: " + e.message); }
   try { D.acts = await sbFetch("meta_activity?select=*&event_time=gte." + encodeURIComponent(new Date(Date.now() - 864e5).toISOString()) + "&order=event_time.desc&limit=500") || []; } catch (e) { D.acts = []; }
+  if (A.cfgOf(S).slaEnabled) {
+    try { D.slaLeads = await sbFetch("crm_leads?select=lead_id,lead_name,owner,manager,brand,campaign,created_on,first_call,prev_lead,status&created_on=gte." + today + "&created_on=lt." + addDays(today, 1) + "&first_call=is.null&prev_lead=is.null&order=created_on.asc&limit=500") || []; }
+    catch (e) { D.slaLeads = []; }
+  } else { D.slaLeads = []; }
+  try { D.crmLeadsRecent = await sbFetch("crm_leads?select=lead_id,brand,campaign,created_on,status,phone,email,prev_lead&created_on=gte." + addDays(today, -7) + "&order=created_on.desc&limit=5000") || []; }
+  catch (e) { D.crmLeadsRecent = []; }
   if (!opt.noMeta) { D.live = await liveDetail(S); D.health = await accountHealth(S); } else { D.live = { by: {}, total: { camps: 0, sets: 0, ads: 0 }, camps: {}, bad: [], errors: [], skipped: true }; D.health = { list: [], errors: [], skipped: true }; }
   return D;
 }
@@ -138,7 +145,103 @@ function feeds(D) {
   return { meta: meta ? { at: meta.uploaded_at, age: age(meta), err: /^Last run errors/.test(meta.crm_file || "") ? meta.crm_file : "" } : null, crm: push ? { at: push.uploaded_at, age: age(push) } : null };
 }
 
-/* ---------- 4. issues ---------- */
+const JUNK_WORDS = /\b(junk|spam|fake|invalid|disqualif|wrong\s*number|not\s*interested|dnd|unreachable|bogus)\b/i;
+function hasValidContact(r) {
+  const digits = String((r && r.phone) || "").replace(/\D+/g, "");
+  const pOk = digits.length >= 7 && !/^(\d)\1+$/.test(digits.slice(-10));
+  const em = String((r && r.email) || "").trim().toLowerCase();
+  const eOk = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em);
+  return pOk || eOk;
+}
+function isDisqualified(status, S) {
+  const s = String(status || "").trim();
+  if (!s || classify(s, S)) return false;
+  const low = s.toLowerCase();
+  for (const w of (S && S.qlNeg) || []) if (w && low.indexOf(String(w).toLowerCase()) >= 0) return true;
+  return JUNK_WORDS.test(low);
+}
+function detectJunkBursts(D, add) {
+  const rows = D.crmLeadsRecent || [];
+  if (!rows.length) return;
+  const S = D.S, t = D.today, listed = D.listed || [];
+  const byCamp = {};
+  rows.forEach((L) => {
+    const cn = String((L && L.campaign) || "").trim();
+    const b = String((L && L.brand) || "").trim() || "Unmapped";
+    if (!cn) return;
+    if (listed.length && listed.indexOf(b) < 0) return;
+    const k = b + "|" + cn;
+    (byCamp[k] = byCamp[k] || { b, cn, today: [], prev: [] });
+    const day = String(L.created_on || "").slice(0, 10);
+    if (day === t) byCamp[k].today.push(L);
+    else if (day && day < t) byCamp[k].prev.push(L);
+  });
+
+  Object.keys(byCamp).forEach((k) => {
+    const g = byCamp[k], n = g.today.length, th = thOf(S, g.b);
+    const minSample = Math.max(5, Number(th.minJunkLeads) || 8);
+    if (n < minSample) return;
+
+    const repeatCount = g.today.filter((r) => Boolean(r.prev_lead)).length;
+    const repeatRate = repeatCount / n;
+    const badContactCount = g.today.filter((r) => !hasValidContact(r)).length;
+    const badContactRate = badContactCount / n;
+
+    const nonDupToday = g.today.filter((r) => !r.prev_lead);
+    const nonDupPrev = g.prev.filter((r) => !r.prev_lead);
+    const disqCount = nonDupToday.filter((r) => isDisqualified(r.status, S)).length;
+    const disqRate = nonDupToday.length > 0 ? disqCount / nonDupToday.length : 0;
+    const baseDisqRate = nonDupPrev.length >= 8 ? nonDupPrev.filter((r) => isDisqualified(r.status, S)).length / nonDupPrev.length : null;
+
+    const triggers = [], reasons = [];
+    let worstRate = 0;
+    if (repeatCount >= 4 && repeatRate >= 0.4) {
+      triggers.push("repeat_burst");
+      reasons.push(pc(repeatRate) + " repeat leads (" + repeatCount + "/" + n + ")");
+      worstRate = Math.max(worstRate, repeatRate);
+    }
+    if (badContactCount >= 3 && badContactRate >= 0.3) {
+      triggers.push("invalid_contact");
+      reasons.push(pc(badContactRate) + " missing/invalid contact (" + badContactCount + "/" + n + ")");
+      worstRate = Math.max(worstRate, badContactRate);
+    }
+    const disqBurst = nonDupToday.length >= Math.min(minSample, 6) && disqCount >= 5 &&
+      (baseDisqRate !== null && baseDisqRate > 0 ? (disqRate >= 0.5 && disqRate >= baseDisqRate * 1.8) : disqRate >= 0.6);
+    if (disqBurst) {
+      triggers.push("disqualification_burst");
+      reasons.push(pc(disqRate) + " disqualified (" + disqCount + "/" + nonDupToday.length + ")");
+      worstRate = Math.max(worstRate, disqRate);
+    }
+    if (!triggers.length) return;
+
+    add({
+      key: "junk_burst|" + k + "|" + t,
+      kind: "junk_burst",
+      severity: worstRate >= 0.6 ? "high" : "medium",
+      confirmed: true,
+      brand: g.b,
+      campaign: g.cn,
+      title: "Junk-lead burst on campaign",
+      current: reasons.join(" · "),
+      baseline: baseDisqRate !== null ? pc(baseDisqRate) + " 7d disq. rate" : "Normal < 30% repeat / invalid",
+      value: Math.round(worstRate * 100),
+      unit: "pct",
+      impact: int(n) + " leads today in " + g.cn + ": " + reasons.join(", ") + ".",
+      action: "Inspect Instant Form questions / audience targeting for " + g.cn + ", add higher-intent qualifying steps, or pause poor placements.",
+      meta: {
+        totalLeads: n,
+        repeatCount,
+        repeatRate: Math.round(repeatRate * 1000) / 1000,
+        badContactCount,
+        badContactRate: Math.round(badContactRate * 1000) / 1000,
+        disqCount,
+        disqRate: Math.round(disqRate * 1000) / 1000,
+        baseDisqRate: baseDisqRate !== null ? Math.round(baseDisqRate * 1000) / 1000 : null,
+        triggers
+      }
+    });
+  });
+}
 function detect(D, Mx) {
   const S = D.S, out = [], F = feeds(D), h = D.hour, t = D.today, listed = D.listed;
   const add = (o) => out.push(Object.assign({ confirmed: true, brand: "", account: "", campaign: "", baseline: null, change: null, unit: "", value: null }, o));
@@ -217,6 +320,27 @@ function detect(D, Mx) {
     if (D.live.skipped || !D.live.camps[cn.toLowerCase()]) return;   // only campaigns that still have live ads (a paused one is reported as a change)
     add({ key: "stopped|" + k + "|" + t, kind: "delivery", severity: "high", confirmed: false, brand: b, campaign: cn, title: "Active campaign stopped spending", current: inr(0) + " today", baseline: inr(l3.spend / 3) + "/day (last 3 days)", value: 0,
       impact: "It still has live ads but hasn't spent today — about " + inr(l3.spend / 3 * Math.min(1, h / 24)) + " of usual delivery missing.", action: "Check its budget, schedule, spending limit and ad review status in Ads Manager." }); });
+  /* Speed-to-Lead SLA breacher check (during S.workHours, excluding S.holidays) */
+  const sla = A.evaluateSla(S, D.slaLeads || [], { today: t, hour: h });
+  if (sla) {
+    const ownerTxt = sla.topOwners.slice(0, 3).map((o) => o.owner + " (" + o.count + ", oldest " + o.oldestMin + "m)").join(", ");
+    const leadTxt = sla.topLeads.slice(0, 3).map((l) => (l.name || l.lead_id) + " [" + l.waitMin + "m]").join(", ");
+    add({
+      key: "sla_breach|" + t,
+      kind: "sla_breach",
+      severity: sla.count >= 5 || sla.oldestMin >= sla.slaMinutes * 3 ? "high" : "medium",
+      confirmed: true,
+      title: int(sla.count) + " lead" + (sla.count > 1 ? "s" : "") + " uncalled past " + sla.slaMinutes + "m SLA",
+      current: int(sla.count) + " untouched (oldest " + sla.oldestMin + " min)",
+      baseline: "<= " + sla.slaMinutes + " min first call",
+      value: sla.count,
+      impact: "Pending owners: " + ownerTxt + (leadTxt ? " · Oldest leads: " + leadTxt : ""),
+      action: "Follow up immediately in " + DB.crm() + " with the pending assignees.",
+      meta: { untouchedCount: sla.count, oldestWaitMin: sla.oldestMin, slaMinutes: sla.slaMinutes, topOwners: sla.topOwners, topLeads: sla.topLeads }
+    });
+  }
+  /* Instant-Form / Campaign Junk-Burst detection */
+  detectJunkBursts(D, add);
   return out;
 }
 
@@ -233,7 +357,7 @@ async function trackIssues(D, found, sbFetch) {
     notify_count: o ? o.notify_count || 0 : 0, missed: r.missed || 0, resolved_at: r.resolved_at || null, ack_by: o ? o.ack_by || null : null, ack_at: o ? o.ack_at || null : null });
   found.forEach((x) => { seen[x.key] = 1; const o = byKey[x.key], remindH = x.severity === "critical" ? sc.remindCritical : x.severity === "high" ? sc.remindHigh : sc.remindMedium;
     const row = full(o, { key: x.key, kind: x.kind, severity: x.severity, confirmed: x.confirmed, status: "open", brand: x.brand, account: x.account, campaign: x.campaign, title: x.title,
-      detail: { current: x.current, baseline: x.baseline, change: x.change, impact: x.impact, action: x.action }, last_seen: now, missed: 0 });
+      detail: Object.assign({ current: x.current, baseline: x.baseline, change: x.change, impact: x.impact, action: x.action }, x.meta ? { meta: x.meta } : {}), last_seen: now, missed: 0 });
     let why = null;
     if (!o) why = "new";
     else if (SEV[x.severity] < SEV[o.severity]) why = "worse";
@@ -343,13 +467,13 @@ function weeklyText(Wk) {
 }
 
 /* ---------- 8. one run (called every 30 minutes) ---------- */
-async function flushOutbox(sbFetch, chatId) {   // retry Telegram messages that failed earlier (kept up to 6 hours)
+async function flushOutbox(sbFetch, tgt) {   // tgt = A.targetOf(): shared Telegram chat and / or the channels in Settings › Alerts   // retry Telegram messages that failed earlier (kept up to 6 hours)
   const box = (await A.getState(sbFetch, "outbox")) || [], keep = [];
-  for (const m of box) { if (Date.now() - Date.parse(m.at) > 6 * 3600e3) continue; try { await T.send(chatId, m.html); } catch (e) { keep.push(m); } }
+  for (const m of box) { if (Date.now() - Date.parse(m.at) > 6 * 3600e3) continue; try { await tgt.send(m.kind, m.html); } catch (e) { keep.push(m); } }
   if (box.length) await A.setState(sbFetch, "outbox", keep);
 }
-async function sendSafe(sbFetch, chatId, kind, html) {
-  try { await T.send(chatId, html); await logRow(sbFetch, kind, html); return true; }
+async function sendSafe(sbFetch, tgt, kind, html) {
+  try { await tgt.send(kind, html); await logRow(sbFetch, kind, html); return true; }
   catch (e) { const box = (await A.getState(sbFetch, "outbox")) || []; box.push({ kind, html, at: new Date().toISOString() }); await A.setState(sbFetch, "outbox", box.slice(-30)); await logRow(sbFetch, kind + "-failed", html); return false; }
 }
 async function logRow(sbFetch, kind, text) { try { await sbFetch("alert_log", { method: "POST", headers: { prefer: "return=minimal" }, body: JSON.stringify([{ kind, text: String(text).slice(0, 8000) }]) }); } catch (e) {} }
@@ -366,30 +490,30 @@ async function fullWeekly(D, found) {
   if (!D.live.skipped) { try { reach = await R.reachFor(D.S, D.listed, { week: [wb.from, wb.to] }, { week: spendMap(D, wb.from, wb.to) }); } catch (e) { reach = {}; } }
   return R.weeklyFull(D, found, { reach });
 }
-async function sendParts(sbFetch, chatId, kind, rep) { let okAll = true; for (const p of rep.parts) okAll = (await sendSafe(sbFetch, chatId, kind, p)) && okAll; return okAll; }
+async function sendParts(sbFetch, tgt, kind, rep) { let okAll = true; for (const p of rep.parts) okAll = (await sendSafe(sbFetch, tgt, kind, p)) && okAll; return okAll; }
 async function run(S, sbFetch, opt) {
   opt = opt || {}; const sc = sched(S), out = { sent: [] };
   if (!A.cfgOf(S).summary) sc.every = 0;   // the 30-minute report can be switched off (Settings › Alerts); alerts and the morning recap still go
   const D = await loadData(S, sbFetch, opt), Mx = metrics(D), found = detect(D, Mx);
   const tr = opt.noTrack ? { notify: [], resolvedNow: [] } : await trackIssues(D, found, sbFetch);
   out.issues = found.length; out.notify = tr.notify.length; out.resolved = tr.resolvedNow.length; out.recon = Mx.recon;
-  const chat = T.configured() ? await A.chatOf(sbFetch) : null;
-  if (!chat) { out.skipped = "Telegram isn't connected."; return out; }
-  await flushOutbox(sbFetch, chat.chat_id);
+  const chat = await A.targetOf(sbFetch, S);
+  if (!chat) { out.skipped = "No alert channel is connected (Settings › Alerts)."; return out; }
+  await flushOutbox(sbFetch, chat);
   /* critical: one message each, straight away; others grouped */
-  for (const x of tr.notify.filter((x) => x.severity === "critical")) { await sendSafe(sbFetch, chat.chat_id, "critical", "🚨 <b>CRITICAL" + (x.confirmed === false ? " · SUSPECTED" : " · CONFIRMED") + "</b>" + (x.why === "reminder" ? " (reminder)" : "") + "\n\n" + issueBlock(x) + "\n\n<i>" + fmtTime(new Date().toISOString()) + "</i>"); out.sent.push("critical"); }
+  for (const x of tr.notify.filter((x) => x.severity === "critical")) { await sendSafe(sbFetch, chat, "critical", "🚨 <b>CRITICAL" + (x.confirmed === false ? " · SUSPECTED" : " · CONFIRMED") + "</b>" + (x.why === "reminder" ? " (reminder)" : "") + "\n\n" + issueBlock(x) + "\n\n<i>" + fmtTime(new Date().toISOString()) + "</i>"); out.sent.push("critical"); }
   const rest = tr.notify.filter((x) => x.severity !== "critical").sort((p, q) => SEV[p.severity] - SEV[q.severity]);
-  if (rest.length) { await sendSafe(sbFetch, chat.chat_id, "warning", "⚠️ <b>PERFORMANCE ALERTS (" + rest.length + ")</b>\n\n" + rest.slice(0, 12).map((x) => (x.why === "reminder" ? "<i>Reminder · open since earlier</i>\n" : x.why === "changed" || x.why === "worse" ? "<i>Updated · impact changed</i>\n" : "") + issueBlock(x)).join("\n\n") + (rest.length > 12 ? "\n\n… and " + (rest.length - 12) + " more on the dashboard › Alerts & Monitoring" : "")); out.sent.push("warnings:" + rest.length); }
-  if (tr.resolvedNow.length) { await sendSafe(sbFetch, chat.chat_id, "resolved", "✅ <b>RESOLVED (" + tr.resolvedNow.length + ")</b>\n" + tr.resolvedNow.slice(0, 15).map((o) => "• " + esc(o.title) + (o.brand ? " — " + esc(o.brand) : "") + (o.campaign ? " · " + esc(o.campaign) : "")).join("\n")); out.sent.push("resolved"); }
+  if (rest.length) { await sendSafe(sbFetch, chat, "warning", "⚠️ <b>PERFORMANCE ALERTS (" + rest.length + ")</b>\n\n" + rest.slice(0, 12).map((x) => (x.why === "reminder" ? "<i>Reminder · open since earlier</i>\n" : x.why === "changed" || x.why === "worse" ? "<i>Updated · impact changed</i>\n" : "") + issueBlock(x)).join("\n\n") + (rest.length > 12 ? "\n\n… and " + (rest.length - 12) + " more on the dashboard › Alerts & Monitoring" : "")); out.sent.push("warnings:" + rest.length); }
+  if (tr.resolvedNow.length) { await sendSafe(sbFetch, chat, "resolved", "✅ <b>RESOLVED (" + tr.resolvedNow.length + ")</b>\n" + tr.resolvedNow.slice(0, 15).map((o) => "• " + esc(o.title) + (o.brand ? " — " + esc(o.brand) : "") + (o.campaign ? " · " + esc(o.campaign) : "")).join("\n")); out.sent.push("resolved"); }
   /* reports on their schedule (quiet hours skip them) */
   if (!inQuiet(S) || opt.force) {
     const st = (await A.getState(sbFetch, "reports")) || {}, nowMs = Date.now(), changed = {};
     const h = D.hour, dayKey = D.today, wk = weekly(D), wkKey = wk.from;
-    if (opt.force || (sc.every > 0 && (!st.last || nowMs - Date.parse(st.last) >= (sc.every - 3) * 60000))) { await sendSafe(sbFetch, chat.chat_id, "summary", reportText(D, Mx, found)); changed.last = new Date().toISOString(); out.sent.push("report"); }
-    if (sc.recapHour >= 0 && h >= sc.recapHour && st.recap !== dayKey && !opt.force) { const rep = await fullDaily(D, found, D.yday); await sendParts(sbFetch, chat.chat_id, "daily", rep); changed.recap = dayKey; out.sent.push("daily:" + rep.parts.length); }
-    if (sc.todayHour >= 0 && h >= sc.todayHour && st.todayFull !== dayKey && !opt.force) { const rep = await fullDaily(D, found, D.today); await sendParts(sbFetch, chat.chat_id, "daily", rep); changed.todayFull = dayKey; out.sent.push("daily-today:" + rep.parts.length); }
+    if (opt.force || (sc.every > 0 && (!st.last || nowMs - Date.parse(st.last) >= (sc.every - 3) * 60000))) { await sendSafe(sbFetch, chat, "summary", reportText(D, Mx, found)); changed.last = new Date().toISOString(); out.sent.push("report"); }
+    if (sc.recapHour >= 0 && h >= sc.recapHour && st.recap !== dayKey && !opt.force) { const rep = await fullDaily(D, found, D.yday); await sendParts(sbFetch, chat, "daily", rep); changed.recap = dayKey; out.sent.push("daily:" + rep.parts.length); }
+    if (sc.todayHour >= 0 && h >= sc.todayHour && st.todayFull !== dayKey && !opt.force) { const rep = await fullDaily(D, found, D.today); await sendParts(sbFetch, chat, "daily", rep); changed.todayFull = dayKey; out.sent.push("daily-today:" + rep.parts.length); }
     const dow = (new Date(Date.parse(dayKey + "T00:00:00Z")).getUTCDay() + 6) % 7 + 1;
-    if (sc.weeklyOn && dow === +sc.weeklyDay && h >= sc.weeklyHour && st.weekly !== wkKey && !opt.force) { const rep = await fullWeekly(D, found); await sendParts(sbFetch, chat.chat_id, "weekly", rep); changed.weekly = wkKey; out.sent.push("weekly:" + rep.parts.length); }
+    if (sc.weeklyOn && dow === +sc.weeklyDay && h >= sc.weeklyHour && st.weekly !== wkKey && !opt.force) { const rep = await fullWeekly(D, found); await sendParts(sbFetch, chat, "weekly", rep); changed.weekly = wkKey; out.sent.push("weekly:" + rep.parts.length); }
     if (Object.keys(changed).length) await A.setState(sbFetch, "reports", Object.assign({}, st, changed));
   }
   return out;

@@ -116,6 +116,42 @@ test("sign-in: membership needs the workspace header; pending invites count only
   const ok = await DB.auth(req(A.id));
   assert.strictEqual(ok.role, "admin"); assert.strictEqual(ok.org.id, A.id);
 });
+test("gads_offline_events & call_events: server queries, upserts and concurrent calls stay scoped to the active workspace", async () => {
+  assert.strictEqual(DB.scopePath("gads_offline_events?select=*&org_id=eq." + B.id, "GET", A.id), "gads_offline_events?select=*&org_id=eq." + A.id);
+  assert.strictEqual(DB.scopePath("gads_offline_events?on_conflict=lead_id,stage", "POST", A.id), "gads_offline_events?on_conflict=" + encodeURIComponent("org_id,lead_id,stage"));
+  assert.strictEqual(DB.scopePath("call_events?select=*&org_id=eq." + B.id, "GET", A.id), "call_events?select=*&org_id=eq." + A.id);
+  assert.strictEqual(DB.scopePath("call_events?on_conflict=call_id", "POST", A.id), "call_events?on_conflict=" + encodeURIComponent("org_id,call_id"));
+
+  const gBody = JSON.parse(DB.scopeBody(JSON.stringify([{ lead_id: "L1", stage: "ql", status: "sent", org_id: B.id }]), A.id));
+  assert.deepStrictEqual(gBody.map((r) => r.org_id), [A.id]);
+  const cBody = JSON.parse(DB.scopeBody(JSON.stringify([{ call_id: "C1", org_id: B.id }]), A.id));
+  assert.deepStrictEqual(cBody.map((r) => r.org_id), [A.id]);
+
+  global.fetch = fake(); calls = [];
+  await assert.rejects(() => DB.sbFetch("gads_offline_events?select=*"), /No workspace/);
+  await assert.rejects(() => DB.sbFetch("call_events?select=*"), /No workspace/);
+  assert.strictEqual(calls.length, 0);
+
+  await Promise.all([
+    DB.withOrg(A, async () => {
+      await DB.sbFetch("gads_offline_events?on_conflict=lead_id,stage", { method: "POST", body: JSON.stringify([{ lead_id: "L1", stage: "ql", status: "sent", org_id: B.id }]) });
+      await DB.sbFetch("call_events?on_conflict=call_id", { method: "POST", body: JSON.stringify([{ call_id: "C1", org_id: B.id }]) });
+    }),
+    DB.withOrg(B, async () => {
+      await DB.sbFetch("gads_offline_events?select=*");
+      await DB.sbFetch("call_events?select=*");
+    })
+  ]);
+  const gPost = calls.find((c) => c.method === "POST" && c.url.indexOf("gads_offline_events") >= 0);
+  const cPost = calls.find((c) => c.method === "POST" && c.url.indexOf("call_events") >= 0);
+  assert.strictEqual(gPost.headers["x-org-id"], A.id);
+  assert.ok(JSON.parse(gPost.body).every((r) => r.org_id === A.id));
+  assert.strictEqual(cPost.headers["x-org-id"], A.id);
+  assert.ok(JSON.parse(cPost.body).every((r) => r.org_id === A.id));
+  const bReads = calls.filter((c) => c.method === "GET" && (c.url.indexOf("gads_offline_events") >= 0 || c.url.indexOf("call_events") >= 0));
+  assert.strictEqual(bReads.length, 2);
+  assert.ok(bReads.every((c) => c.headers["x-org-id"] === B.id && c.url.indexOf("org_id=eq." + B.id) >= 0));
+});
 
 (async () => {
   for (const [name, fn] of tests) {

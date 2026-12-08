@@ -4,7 +4,7 @@
 //   POST /api/crm?op=push  (or header x-push-key) (webhook / n8n push: [ {lead}, ... ] or { "leads": [...] })
 //   POST /api/crm?op=cron&org=<id>                (workspace cron schedule from ec2/fanout.sh)
 const D = require("./_db");
-const { syncCrm, isDueToSync, ingestLeads, crmAccountStatus } = require("./_crmlib");
+const { syncCrm, isDueToSync, ingestLeads, ingestCalls, crmAccountStatus } = require("./_crmlib");
 const send = D.send;
 const MAX_LEADS = 5000;
 
@@ -75,10 +75,20 @@ module.exports = D.logged("crm", async function handler(req, res) {
 
 async function ingestPush(req, res) {
   try {
-    if (req.method === "GET") return send(res, 200, { ok: true, workspace: D.orgName(), message: "Key accepted. POST leads as a JSON array." });
+    if (req.method === "GET") return send(res, 200, { ok: true, workspace: D.orgName(), message: "Key accepted. POST leads or calls as a JSON array." });
     if (req.method !== "POST") return send(res, 405, { error: "Use POST" });
     let body = req.body;
     if (typeof body === "string") { try { body = JSON.parse(body); } catch (e) { return send(res, 400, { error: "Body is not JSON" }); } }
+    const isCall = String((req.query && req.query.kind) || (body && body.kind) || "").toLowerCase() === "call" || (body && Array.isArray(body.calls));
+    if (isCall) {
+      const list = Array.isArray(body) ? body : body && Array.isArray(body.calls) ? body.calls : body && Array.isArray(body.data) ? body.data : body && typeof body === "object" ? [body] : [];
+      if (!list.length) return send(res, 400, { error: "No calls in the body" });
+      if (list.length > MAX_LEADS) return send(res, 413, { error: "Send at most " + MAX_LEADS + " calls per call" });
+      const S = await D.orgSettings();
+      const out = await ingestCalls(list, S, { sourceFile: "CRM push" });
+      if (out.errors && out.errors.length && !out.saved) return send(res, 400, out);
+      return send(res, 200, out);
+    }
     let list = Array.isArray(body) ? body : body && Array.isArray(body.leads) ? body.leads : body && Array.isArray(body.data) ? body.data : body && typeof body === "object" ? [body] : [];
     if (!list.length) return send(res, 400, { error: "No leads in the body" });
     if (list.length > MAX_LEADS) return send(res, 413, { error: "Send at most " + MAX_LEADS + " leads per call" });
