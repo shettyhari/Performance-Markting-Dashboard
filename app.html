@@ -1279,6 +1279,76 @@ body.side-mini .side-sec{border-top-color:var(--chrome-line)}
 /* primary buttons: flat amber with navy text (no gradient) */
 .btn:not(.ghost):not(.danger){background:var(--btn-bg);border-color:var(--btn-bg);color:var(--btn-fg)}
 .btn:not(.ghost):not(.danger):hover{background:var(--btn-hover);border-color:var(--btn-hover);color:var(--btn-fg)}
+
+/* ================= Upgraded Overview: Lead Qualification & Junk Analysis ================= */
+.lq-wrap{display:grid;gap:14px;margin-bottom:16px}
+.lq-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px}
+.lq-eyebrow{font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.lq-title{font-family:var(--font-display);font-size:clamp(22px,2.2vw,28px);font-weight:800;letter-spacing:-.025em;color:var(--ink);margin:2px 0 0}
+.lq-filter{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:10px 14px;box-shadow:var(--shadow)}
+.lq-fgrp{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;color:var(--muted)}
+.lq-fgrp select,.lq-search input{border:1px solid var(--line);border-radius:var(--r-sm);background:var(--bg);color:var(--ink);padding:6px 10px;font-size:12.5px;font-weight:500;min-width:0}
+.lq-fgrp select{max-width:230px}
+.lq-search{flex:1 1 200px;display:flex;align-items:center;gap:6px;position:relative}
+.lq-search input{width:100%;padding-left:28px}
+.lq-search svg{position:absolute;left:9px;width:14px;height:14px;color:var(--muted);pointer-events:none}
+.lq-pills-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;font-size:12px;color:var(--muted);padding:2px 2px}
+.lq-pills-lbl{font-weight:600;color:var(--fg);margin-right:2px}
+.lq-pill{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:600;border:1px solid transparent;cursor:pointer;transition:transform .12s,opacity .12s;background:var(--band);color:var(--fg)}
+.lq-pill:hover{transform:translateY(-1px);opacity:.9}
+.lq-pill.ql{background:var(--good-bg);color:var(--good);border-color:color-mix(in srgb,var(--good) 24%,transparent)}
+.lq-pill.junk{background:var(--bad-bg);color:var(--bad);border-color:color-mix(in srgb,var(--bad) 24%,transparent)}
+.lq-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}
+@media (min-width:1260px){ .lq-kpis{grid-template-columns:repeat(7,minmax(0,1fr))} }
+.lq-kpi{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:14px 15px;display:grid;gap:4px;align-content:start;box-shadow:var(--shadow)}
+.lq-kpi-l{font-size:11.5px;font-weight:600;color:var(--muted)}
+.lq-kpi-v{font-family:var(--font-display);font-size:clamp(20px,1.7vw,24px);font-weight:800;letter-spacing:-.02em;color:var(--ink);font-variant-numeric:tabular-nums;line-height:1.15}
+.lq-kpi-v.good{color:var(--good)}
+.lq-kpi-v.bad{color:var(--bad)}
+.lq-kpi-v.warn{color:var(--warn)}
+.lq-kpi-v.cpql{color:#7c3aed}
+:root[data-theme="dark"] .lq-kpi-v.cpql{color:#c4b5fd}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]) .lq-kpi-v.cpql{color:#c4b5fd} }
+.lq-kpi-s{font-size:11px;color:var(--muted);line-height:1.35}
+.lq-grid{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(300px,1fr);gap:14px;align-items:start}
+@media (max-width:1020px){ .lq-grid{grid-template-columns:1fr} }
+.lq-card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:16px 18px;box-shadow:var(--shadow);display:grid;gap:12px;min-width:0}
+.lq-card-h{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:10px}
+.lq-card-h h3{font-family:var(--font-display);font-size:15.5px;font-weight:700;color:var(--ink);margin:0}
+.lq-card-sub{font-size:11.5px;color:var(--muted);margin-top:2px}
+.lq-legend{display:flex;flex-wrap:wrap;align-items:center;gap:12px;font-size:11.5px;color:var(--muted);font-weight:500}
+.lq-legend span{display:inline-flex;align-items:center;gap:5px}
+.lq-dot{width:8px;height:8px;border-radius:50%;display:inline-block}
+.lq-dot.ql{background:var(--good)}
+.lq-dot.junk{background:var(--bad)}
+.lq-dot.other{background:var(--line)}
+.lq-camps{display:grid;gap:8px}
+.lq-camp{padding:9px 10px;border-radius:var(--r-sm);border:1px solid transparent;cursor:pointer;display:grid;gap:6px;transition:background-color .15s,border-color .15s}
+.lq-camp:hover{background:var(--row-hover)}
+.lq-camp.active{background:var(--accent-soft);border-color:var(--accent)}
+.lq-camp-top{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 12px}
+.lq-camp-name{font-size:13px;font-weight:600;color:var(--ink);display:inline-flex;align-items:center;gap:6px;min-width:0;word-break:break-word}
+.lq-crm-only{font-size:10.5px;font-weight:700;padding:1px 6px;border-radius:6px;background:var(--warn-bg);color:var(--warn);border:1px solid color-mix(in srgb,var(--warn) 25%,transparent);white-space:nowrap}
+.lq-camp-meta{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.lq-camp-meta b.q{color:var(--good);font-weight:700}
+.lq-camp-meta b.j{color:var(--bad);font-weight:700}
+.lq-bar{height:9px;width:100%;background:var(--band);border-radius:999px;overflow:hidden;display:flex}
+.lq-bar-q{background:var(--good);height:100%;transition:width .25s ease}
+.lq-bar-j{background:var(--bad);height:100%;transition:width .25s ease}
+.lq-sts{display:grid;gap:6px}
+.lq-st{padding:6px 8px;border-radius:var(--r-sm);cursor:pointer;display:grid;gap:5px;transition:background-color .15s}
+.lq-st:hover{background:var(--row-hover)}
+.lq-st-top{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px}
+.lq-st-name{display:inline-flex;align-items:center;gap:6px;font-weight:600;color:var(--ink);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lq-st-ico{width:15px;height:15px;border-radius:50%;display:inline-grid;place-items:center;font-size:10px;font-weight:800;flex:none}
+.lq-st-ico.ql{color:var(--good);background:var(--good-bg)}
+.lq-st-ico.junk{color:var(--bad);background:var(--bad-bg)}
+.lq-st-val{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.lq-st-track{height:6px;width:100%;background:var(--band);border-radius:999px;overflow:hidden}
+.lq-st-fill{height:100%;border-radius:999px;background:var(--ink);transition:width .25s ease}
+.lq-st-fill.ql{background:var(--good)}
+.lq-st-fill.junk{background:var(--bad)}
+.lq-more{display:flex;justify-content:center;padding-top:4px}
 </style>
 
 <script>try{var _t=localStorage.getItem("lp-theme");if(_t==="dark"||_t==="light")document.documentElement.setAttribute("data-theme",_t);}catch(e){}</script>
@@ -5755,11 +5825,226 @@ function topN(list, n, key, labelKey){
 }
 function card(title, extra, body, span, i){ return el("div", {cls: "card2 anim " + span, style: "--i:" + (i || 0)}, el("div", {cls: "card-head"}, el("h3", {text: title}), extra || null), body); }
 
+function statusKind(status, S){
+  if (!status || status === "(no status)") return "other";
+  var c = classifyStatus(status, S);
+  if (c.ql) return "ql";
+  var l = String(status).toLowerCase();
+  for (var k = 0; k < S.qlNeg.length; k++) if (S.qlNeg[k] && l.indexOf(S.qlNeg[k].toLowerCase()) >= 0) return "junk";
+  return "other";
+}
+function statusBreakdownFromMap(statusN, S){
+  var ql = 0, junk = 0, other = 0, list = [];
+  if (statusN) Object.keys(statusN).forEach(function(st){
+    var n = statusN[st] || 0; if (!n) return;
+    var kind = statusKind(st, S);
+    if (kind === "ql") ql += n; else if (kind === "junk") junk += n; else other += n;
+    list.push({status: st, n: n, kind: kind});
+  });
+  list.sort(function(a, b){ return b.n - a.n; });
+  return {ql: ql, junk: junk, other: other, list: list};
+}
+function toggleStatusQualified(st){
+  if (!st || st === "(no status)") return;
+  var S = state.settings, k = st.toLowerCase();
+  var curQL = classifyStatus(st, S).ql;
+  S.qlOverride = S.qlOverride || {};
+  S.qlOverride[k] = curQL ? "Not QL" : "QL";
+  storeSettings();
+  recompute();
+  toast(st + " → " + (curQL ? "Not Qualified" : "Qualified"));
+}
+function buildLeadQualificationSection(R, rows, T){
+  var S = state.settings;
+  var platLabel = isGoogle() ? "Google" : "Meta";
+  var campsAll = R.camps.filter(function(c){ return brandOK(c.brand); });
+  var selCamp = state.ovCampFilter || "All";
+  if (selCamp !== "All" && !campsAll.some(function(c){ return c.campaign === selCamp; })) selCamp = "All";
+  var qStr = (state.ovSearch || "").trim().toLowerCase();
+  var filtRows = selCamp === "All" ? rows : rows.filter(function(a){ return a.campaign === selCamp; });
+  var fT = selCamp === "All" ? T : sumRows(filtRows);
+  var sbData = statusBreakdownFromMap(fT.statusN, S);
+  var allStData = statusBreakdownFromMap(T.statusN, S);
+  var qlPills = allStData.list.filter(function(x){ return x.kind === "ql"; });
+  var junkPills = allStData.list.filter(function(x){ return x.kind === "junk"; });
+
+  var wrap = el("div", {cls: "lq-wrap"});
+  // Header
+  wrap.appendChild(el("div", {cls: "lq-head"},
+    el("div", null,
+      el("div", {cls: "lq-eyebrow", text: platLabel.toUpperCase() + " ADS × CRM ATTRIBUTION"}),
+      el("h2", {cls: "lq-title", text: "Lead Qualification & Junk Analysis"})
+    ),
+    selCamp !== "All" ? el("button", {cls: "btn ghost btn-sm", type: "button", onclick: function(){ state.ovCampFilter = "All"; render(); }}, "✕ Clear campaign filter: " + selCamp) : null
+  ));
+
+  // Filter Bar (Campaign + Search)
+  var cSel = el("select", {"aria-label": "Filter by campaign"},
+    [el("option", {value: "All", selected: selCamp === "All" ? true : null, text: "All Campaigns (" + campsAll.length + ")"})].concat(
+      campsAll.slice().sort(function(a, b){ return (b.spend || 0) - (a.spend || 0) || b.crm - a.crm; }).map(function(c){
+        return el("option", {value: c.campaign, selected: selCamp === c.campaign ? true : null, text: c.campaign});
+      })
+    )
+  );
+  cSel.addEventListener("change", function(){ state.ovCampFilter = cSel.value; render(); });
+
+  var sInp = el("input", {type: "search", placeholder: "Search campaigns or lead statuses…", value: state.ovSearch || "", "aria-label": "Search campaigns or statuses"});
+  sInp.addEventListener("input", function(){
+    state.ovSearch = sInp.value;
+    var pos = sInp.selectionStart;
+    render();
+    var el2 = document.querySelector(".lq-search input");
+    if (el2){ el2.focus(); try { el2.setSelectionRange(pos, pos); } catch (e) {} }
+  });
+
+  wrap.appendChild(el("div", {cls: "lq-filter"},
+    el("label", {cls: "lq-fgrp"}, el("span", {text: "Campaign"}), cSel),
+    el("div", {cls: "lq-search"},
+      el("svg", {viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "2"},
+        el("circle", {cx: "11", cy: "11", r: "8"}), el("path", {d: "m21 21-4.3-4.3"})),
+      sInp
+    )
+  ));
+
+  // Qualified & Junk Pills Strip
+  if (qlPills.length || junkPills.length){
+    var pillsBar = el("div", {cls: "lq-pills-bar"});
+    if (qlPills.length){
+      pillsBar.appendChild(el("span", {cls: "lq-pills-lbl", text: "Qualified:"}));
+      qlPills.forEach(function(p){
+        pillsBar.appendChild(el("button", {type: "button", cls: "lq-pill ql", title: "Click to mark " + p.status + " as Not Qualified", onclick: function(){ toggleStatusQualified(p.status); }}, p.status));
+      });
+    }
+    if (junkPills.length){
+      pillsBar.appendChild(el("span", {cls: "lq-pills-lbl", style: qlPills.length ? "margin-left:8px" : "", text: "Junk:"}));
+      junkPills.forEach(function(p){
+        pillsBar.appendChild(el("button", {type: "button", cls: "lq-pill junk", title: "Click to mark " + p.status + " as Qualified", onclick: function(){ toggleStatusQualified(p.status); }}, p.status));
+      });
+    }
+    wrap.appendChild(pillsBar);
+  }
+
+  // 7-Card KPI Strip
+  var totalCrm = fT.crm || 0;
+  var qualN = sbData.ql, junkN = sbData.junk, pendN = fT.pend || 0;
+  var cpqlVal = isNum(fT.spend) && qualN > 0 ? fT.spend / qualN : null;
+  var lqKpi = function(label, val, sub, valCls){
+    return el("div", {cls: "lq-kpi"},
+      el("div", {cls: "lq-kpi-l", text: label}),
+      el("div", {cls: "lq-kpi-v" + (valCls ? " " + valCls : ""), text: val}),
+      el("div", {cls: "lq-kpi-s", text: sub})
+    );
+  };
+  wrap.appendChild(el("div", {cls: "lq-kpis"},
+    lqKpi(platLabel + " Ad Spend", isNum(fT.spend) ? fINR(Math.round(fT.spend)) : "N/A", "From " + platLabel + " Ads"),
+    lqKpi("CRM Leads", fInt(totalCrm), "From CRM data"),
+    lqKpi("Qualification %", totalCrm ? fPct(qualN / totalCrm) : "N/A", fInt(qualN) + " qualified leads", "good"),
+    lqKpi("Junk %", totalCrm ? fPct(junkN / totalCrm) : "N/A", fInt(junkN) + " junk leads", "bad"),
+    lqKpi("Not contacted %", totalCrm ? fPct(pendN / totalCrm) : "N/A", fInt(pendN) + " not contacted", "warn"),
+    lqKpi("Cost Per Lead (CPL)", isNum(fT.cpl) ? fINR2(fT.cpl) : "N/A", "Spend / " + platLabel + "-Attributed Leads"),
+    lqKpi("Cost Per Qualified (CPQL)", isNum(cpqlVal) ? fINR(cpqlVal) : "N/A", "Spend / " + platLabel + "-Attributed Qualified", "cpql")
+  ));
+
+  // 2-Column Main Grid
+  var sortedCamps = campsAll.filter(function(c){
+    return !qStr || c.campaign.toLowerCase().indexOf(qStr) >= 0;
+  }).sort(function(a, b){ return (b.spend || 0) - (a.spend || 0) || b.crm - a.crm; });
+
+  var showLimit = state.ovAllCamps ? sortedCamps.length : 12;
+  var visCamps = sortedCamps.slice(0, showLimit);
+  var campList = el("div", {cls: "lq-camps"});
+  if (!visCamps.length){
+    campList.appendChild(el("div", {cls: "small", style: "color:var(--muted);padding:12px 0", text: "No campaigns match this filter."}));
+  } else {
+    visCamps.forEach(function(c){
+      var cSb = statusBreakdownFromMap(c.statusN, S);
+      var cTotal = c.crm || 0;
+      var qPct = cTotal ? (cSb.ql / cTotal) * 100 : 0;
+      var jPct = cTotal ? (cSb.junk / cTotal) * 100 : 0;
+      var isCrmOnly = c.nocamp || !c.metaAds || (!isNum(c.spend) || c.spend === 0);
+      var isActive = selCamp === c.campaign;
+      var rowEl = el("div", {cls: "lq-camp" + (isActive ? " active" : ""), title: "Click to cross-filter by " + c.campaign, onclick: function(){
+        state.ovCampFilter = isActive ? "All" : c.campaign;
+        render();
+      }},
+        el("div", {cls: "lq-camp-top"},
+          el("span", {cls: "lq-camp-name"},
+            el("span", {text: c.campaign}),
+            isCrmOnly ? el("span", {cls: "lq-crm-only", text: "CRM Only"}) : null
+          ),
+          el("span", {cls: "lq-camp-meta"},
+            el("span", {text: (isNum(c.spend) ? fINR(Math.round(c.spend)) : "₹0") + " · " + fInt(cTotal) + " leads · "}),
+            el("b", {cls: "q", text: qPct.toFixed(1) + "% qual"}),
+            el("span", {text: " · "}),
+            el("b", {cls: "j", text: jPct.toFixed(1) + "% junk"})
+          )
+        ),
+        el("div", {cls: "lq-bar"},
+          qPct > 0 ? el("div", {cls: "lq-bar-q", style: "width:" + qPct.toFixed(2) + "%"}) : null,
+          jPct > 0 ? el("div", {cls: "lq-bar-j", style: "width:" + jPct.toFixed(2) + "%"}) : null
+        )
+      );
+      campList.appendChild(rowEl);
+    });
+  }
+  var leftCard = el("div", {cls: "lq-card"},
+    el("div", {cls: "lq-card-h"},
+      el("div", null,
+        el("h3", {text: "Campaign Qualification & Junk Breakdown"}),
+        el("div", {cls: "lq-card-sub", text: "Click any campaign bar to cross-filter the entire dashboard"})
+      ),
+      el("div", {cls: "lq-legend"},
+        el("span", null, el("i", {cls: "lq-dot ql"}), "Qualified %"),
+        el("span", null, el("i", {cls: "lq-dot junk"}), "Junk %"),
+        el("span", null, el("i", {cls: "lq-dot other"}), "Other / Pending")
+      )
+    ),
+    campList,
+    sortedCamps.length > 12 ? el("div", {cls: "lq-more"},
+      el("button", {type: "button", cls: "btn ghost btn-sm", onclick: function(){ state.ovAllCamps = !state.ovAllCamps; render(); }},
+        state.ovAllCamps ? "Show top 12 campaigns" : "Show all " + sortedCamps.length + " campaigns")
+    ) : null
+  );
+
+  // Right Card: Lead Status Distribution
+  var visSts = sbData.list.filter(function(s){
+    return !qStr || s.status.toLowerCase().indexOf(qStr) >= 0;
+  });
+  var stList = el("div", {cls: "lq-sts"});
+  if (!visSts.length){
+    stList.appendChild(el("div", {cls: "small", style: "color:var(--muted);padding:12px 0", text: "No CRM lead statuses for this filter."}));
+  } else {
+    visSts.forEach(function(s){
+      var pct = totalCrm ? (s.n / totalCrm) * 100 : 0;
+      var ico = s.kind === "ql" ? el("span", {cls: "lq-st-ico ql", text: "✓"}) : (s.kind === "junk" ? el("span", {cls: "lq-st-ico junk", text: "!"}) : null);
+      stList.appendChild(el("div", {cls: "lq-st", title: s.status === "(no status)" ? "Blank CRM status" : "Click to toggle Qualified classification for " + s.status, onclick: function(){ toggleStatusQualified(s.status); }},
+        el("div", {cls: "lq-st-top"},
+          el("span", {cls: "lq-st-name"}, ico, el("span", {text: s.status})),
+          el("span", {cls: "lq-st-val", text: fInt(s.n) + " (" + pct.toFixed(1) + "%)"})
+        ),
+        el("div", {cls: "lq-st-track"},
+          el("div", {cls: "lq-st-fill" + (s.kind === "ql" ? " ql" : (s.kind === "junk" ? " junk" : "")), style: "width:" + Math.max(pct, 1.5).toFixed(2) + "%"})
+        )
+      ));
+    });
+  }
+  var rightCard = el("div", {cls: "lq-card"},
+    el("div", {cls: "lq-card-h"},
+      el("div", null,
+        el("h3", {text: "Lead Status Distribution"}),
+        el("div", {cls: "lq-card-sub", text: "Click any status to toggle Qualified classification"})
+      )
+    ),
+    stList
+  );
+
+  wrap.appendChild(el("div", {cls: "lq-grid"}, leftCard, rightCard));
+  return wrap;
+}
+
 function viewOverview(){
   var R = state.R, rows = R.ads.filter(function(a){ return brandOK(a.brand); }), T = sumRows(rows);
   var sec = el("section", {cls: "panel ov-classic"});
-  sec.appendChild(el("div", {cls: "sec-head"}, el("h2", {text: (state.brand === "All" ? "All listed brands" : state.brand + " dashboard") + " · " + rangeText(true)}),
-    el("span", {cls: "note", text: "Hover over any figure's name to see what it means."})));
   var exList = (R.excluded || []).filter(function(x){ return x.excluded && brandOK(x.brand); });
   if (exList.length) sec.appendChild(el("div", {cls: "banner"}, el("span", {text: exList.length + " campaign" + (exList.length > 1 ? "s have" : " has") + " results excluded: " +
       fInt(exList.reduce(function(s, x){ return s + (x.ui || 0); }, 0)) + " non-lead results (landing page views, clicks…) aren't counted as Leads in UI. Their spend (" +
@@ -5772,6 +6057,9 @@ function viewOverview(){
     el("button", {cls: "btn ghost", type: "button", onclick: function(){ state.tab = "settings"; state.setTab = "brands"; render(); var e = document.getElementById("srcmap"); if (e) e.scrollIntoView({block: "start"}); }}, "Map campaigns")));
   var rb = reconBadge(); if (rb) sec.appendChild(rb);
   var zlb = zeroLeadBanner(); if (zlb) sec.appendChild(zlb);
+  sec.appendChild(buildLeadQualificationSection(R, rows, T));
+  sec.appendChild(el("div", {cls: "sec-head"}, el("h2", {text: (state.brand === "All" ? "All listed brands" : state.brand + " dashboard") + " · " + rangeText(true)}),
+    el("span", {cls: "note", text: "Hover over any figure's name to see what it means."})));
   sec.appendChild(gaSnapshot(T, prevTotals()));
   var obj = getActiveObjective();
 
