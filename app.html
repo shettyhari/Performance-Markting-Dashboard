@@ -5853,11 +5853,13 @@ function card(title, extra, body, span, i){ return el("div", {cls: "card2 anim "
 
 function statusKind(status, S){
   if (!status || status === "(no status)") return "other";
-  S = S || {};
-  var c = classifyStatus(status, S);
+  var cfg = S || state.settings || DEFAULT_SETTINGS;
+  var ov = (cfg.qlOverride || {})[String(status).toLowerCase()];
+  if (ov === "Junk") return "junk";
+  var c = classifyStatus(status, cfg);
   if (c.ql) return "ql";
   var l = String(status).toLowerCase(), ln = l.replace(/[-_]+/g, " ");
-  var neg = Array.isArray(S.qlNeg) ? S.qlNeg : QL_NEG_DEF;
+  var neg = (Array.isArray(cfg.qlNeg) && cfg.qlNeg.length) ? cfg.qlNeg : QL_NEG_DEF;
   for (var k = 0; k < neg.length; k++){
     var w = neg[k] ? String(neg[k]).toLowerCase() : "";
     if (w && (l.indexOf(w) >= 0 || ln.indexOf(w.replace(/[-_]+/g, " ")) >= 0)) return "junk";
@@ -5976,7 +5978,7 @@ function buildLeadQualificationSection(R, rows, T){
   wrap.appendChild(el("div", {cls: "lq-kpis"},
     lqKpi(platLabel + " Ad Spend", isNum(fT.spend) ? fINR(Math.round(fT.spend)) : "N/A", "From " + platLabel + " Ads"),
     lqKpi("CRM Leads", fInt(totalCrm), "From CRM data"),
-    lqKpi("Qualification %", totalCrm ? fPct(qualN / totalCrm) : "N/A", fInt(qualN) + " qualified leads", "good"),
+    lqKpi("Qualification %", totalCrm ? fPct(qualN / totalCrm) : "N/A", fInt(qualN) + " qualified leads" + (qualN > 0 && junkN > 0 ? " · 1:" + (junkN / qualN).toFixed(1) + " vs junk" : ""), "good"),
     lqKpi("Junk %", totalCrm ? fPct(junkN / totalCrm) : "N/A", fInt(junkN) + " junk leads", "bad"),
     lqKpi("Qual : Junk Ratio", qjRatio || "N/A", qjSub, qjCls),
     lqKpi("Not contacted %", totalCrm ? fPct(pendN / totalCrm) : "N/A", fInt(pendN) + " not contacted", "warn"),
@@ -6022,8 +6024,8 @@ function buildLeadQualificationSection(R, rows, T){
           )
         ),
         el("div", {cls: "lq-bar"},
-          qPct > 0 ? el("div", {cls: "lq-bar-q", style: "width:" + qPct.toFixed(2) + "%"}) : null,
-          jPct > 0 ? el("div", {cls: "lq-bar-j", style: "width:" + jPct.toFixed(2) + "%"}) : null
+          qPct > 0 ? el("div", {cls: "lq-bar-q", style: "width:" + qPct.toFixed(2) + "%;min-width:3px"}) : null,
+          jPct > 0 ? el("div", {cls: "lq-bar-j", style: "width:" + jPct.toFixed(2) + "%;min-width:3px"}) : null
         )
       );
       campList.appendChild(rowEl);
