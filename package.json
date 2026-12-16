@@ -3,21 +3,23 @@
   "private": true,
   "description": "Qlarity: multi-company lead and ad performance dashboard (Meta / Google Ads vs CRM) on Vercel + one database server (Postgres + PostgREST)",
   "dependencies": {
+    "@electric-sql/pglite": "0.5.8",
     "nodemailer": "10.1.0"
   },
   "engines": {
-    "node": "24.x"
+    "node": ">=22"
   },
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
+    "build": "node site/build.js",
+    "lint": "node --check server.js && node --check api/config.js && node --check api/_localpg.js",
     "test": "node tests/monitor.test.js && node tests/suite.test.js && node tests/tenancy.test.js && node tests/db.test.js && node tests/auth.test.js && node tests/admin.test.js && node tests/ai.test.js && node tests/performance.test.js && node tests/crm.test.js",
     "test:ui": "node tests/ui.smoke.js",
     "build:site": "node site/build.js",
     "indexnow": "node site/indexnow.js"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "0.5.8",
     "jsdom": "24.1.3"
   }
 }

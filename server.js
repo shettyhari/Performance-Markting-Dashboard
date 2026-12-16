@@ -57,6 +57,21 @@ const REWRITES = {
 
 const PORT = process.env.PORT || 3000;
 
+let localPg = null;
+let localPgReady = Promise.resolve();
+if (!process.env.API_URL) {
+  process.env.LOCAL_PG = "1";
+  process.env.JWT_SECRET = process.env.JWT_SECRET || "qlarity-local-dev-secret-change-in-production-0123456789";
+  process.env.CRON_SECRET = process.env.CRON_SECRET || "qlarity-local-cron-secret";
+  process.env.API_URL = "http://127.0.0.1:" + PORT;
+  process.env.APP_URL = process.env.APP_URL || ("http://localhost:" + PORT);
+  process.env.SUPER_ADMIN_EMAILS = process.env.SUPER_ADMIN_EMAILS || "demo@qlarity.online";
+  localPg = require("./api/_localpg");
+  localPgReady = localPg.init().catch((err) => {
+    console.error("[localpg] Failed to initialize embedded Postgres:", err);
+  });
+}
+
 const server = http.createServer((req, res) => {
   const parsed = url.parse(req.url, true);
   let pathname = parsed.pathname || "/";
@@ -65,10 +80,29 @@ const server = http.createServer((req, res) => {
   const REDIRECTS = { "/how-it-works": "/#how-it-works", "/roi-calculator": "/pricing", "/index.html": "/" };
   if (REDIRECTS[pathname]) { res.statusCode = 308; res.setHeader("location", REDIRECTS[pathname]); return res.end(); }
 
+  // Handle embedded PostgREST (/rest/v1/*) in local mode
+  if (pathname.startsWith("/rest/v1/") && localPg) {
+    let bodyData = "";
+    req.on("data", (chunk) => { bodyData += chunk; });
+    req.on("end", async () => {
+      try {
+        await localPgReady;
+        await localPg.handle(req, res, req.url, bodyData);
+      } catch (err) {
+        if (!res.headersSent) {
+          res.statusCode = 500;
+          res.setHeader("content-type", "application/json; charset=utf-8");
+          res.end(JSON.stringify({ message: err.message }));
+        }
+      }
+    });
+    return;
+  }
+
   // Rewrites
   if (REWRITES[pathname]) {
     pathname = REWRITES[pathname];
-  } else if (!pathname.endsWith(".html")) {
+  } else if (!pathname.startsWith("/api/") && !pathname.endsWith(".html")) {
     const candidate = path.join(__dirname, pathname + ".html");
     if (fs.existsSync(candidate)) {
       pathname = pathname + ".html";
@@ -97,6 +131,7 @@ const server = http.createServer((req, res) => {
           req.body = {};
         }
         try {
+          await localPgReady;
           const handler = require(apiFile);
           await handler(req, res);
         } catch (err) {
@@ -122,6 +157,12 @@ const server = http.createServer((req, res) => {
 
   fs.stat(filePath, (err, stats) => {
     if (err || !stats.isFile()) {
+      const notFoundPage = path.join(__dirname, "404.html");
+      if (fs.existsSync(notFoundPage)) {
+        res.statusCode = 404;
+        res.setHeader("content-type", "text/html; charset=utf-8");
+        return fs.createReadStream(notFoundPage).pipe(res);
+      }
       res.statusCode = 404;
       res.setHeader("content-type", "text/plain; charset=utf-8");
       return res.end("Not Found: " + pathname);
@@ -135,10 +176,12 @@ const server = http.createServer((req, res) => {
 
 server.listen(PORT, "0.0.0.0", () => {
   console.log("\n=======================================================");
-  console.log("  🚀 Qlarity Local Server running at:");
+  console.log("  Qlarity Server running at:");
   console.log(`  - Landing page:     http://localhost:${PORT}/`);
   console.log(`  - App Dashboard:    http://localhost:${PORT}/app`);
   console.log(`  - Admin Console:    http://localhost:${PORT}/admin`);
+  if (localPg) {
+    console.log("  - Database mode:    Embedded PGlite (demo@qlarity.online / demo1234)");
+  }
   console.log("=======================================================\n");
 });
-

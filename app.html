@@ -1299,7 +1299,7 @@ body.side-mini .side-sec{border-top-color:var(--chrome-line)}
 .lq-pill.ql{background:var(--good-bg);color:var(--good);border-color:color-mix(in srgb,var(--good) 24%,transparent)}
 .lq-pill.junk{background:var(--bad-bg);color:var(--bad);border-color:color-mix(in srgb,var(--bad) 24%,transparent)}
 .lq-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}
-@media (min-width:1260px){ .lq-kpis{grid-template-columns:repeat(7,minmax(0,1fr))} }
+@media (min-width:1020px){ .lq-kpis{grid-template-columns:repeat(4,minmax(0,1fr))} }
 .lq-kpi{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:14px 15px;display:grid;gap:4px;align-content:start;box-shadow:var(--shadow)}
 .lq-kpi-l{font-size:11.5px;font-weight:600;color:var(--muted)}
 .lq-kpi-v{font-family:var(--font-display);font-size:clamp(20px,1.7vw,24px);font-weight:800;letter-spacing:-.02em;color:var(--ink);font-variant-numeric:tabular-nums;line-height:1.15}
@@ -1329,12 +1329,17 @@ body.side-mini .side-sec{border-top-color:var(--chrome-line)}
 .lq-camp-top{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 12px}
 .lq-camp-name{font-size:13px;font-weight:600;color:var(--ink);display:inline-flex;align-items:center;gap:6px;min-width:0;word-break:break-word}
 .lq-crm-only{font-size:10.5px;font-weight:700;padding:1px 6px;border-radius:6px;background:var(--warn-bg);color:var(--warn);border:1px solid color-mix(in srgb,var(--warn) 25%,transparent);white-space:nowrap}
-.lq-camp-meta{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.lq-camp-meta{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums;display:flex;flex-wrap:wrap;align-items:center;gap:2px 5px}
 .lq-camp-meta b.q{color:var(--good);font-weight:700}
 .lq-camp-meta b.j{color:var(--bad);font-weight:700}
+.lq-camp-meta b.r{color:var(--ink);font-weight:700}
 .lq-bar{height:9px;width:100%;background:var(--band);border-radius:999px;overflow:hidden;display:flex}
 .lq-bar-q{background:var(--good);height:100%;transition:width .25s ease}
 .lq-bar-j{background:var(--bad);height:100%;transition:width .25s ease}
+.lq-st-summary{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:8px 10px;border-radius:var(--r-sm);background:var(--bg);border:1px solid var(--line-soft);font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.lq-st-summary b{font-weight:700;color:var(--ink)}
+.lq-st-summary b.q{color:var(--good)}
+.lq-st-summary b.j{color:var(--bad)}
 .lq-sts{display:grid;gap:6px}
 .lq-st{padding:6px 8px;border-radius:var(--r-sm);cursor:pointer;display:grid;gap:5px;transition:background-color .15s}
 .lq-st:hover{background:var(--row-hover)}
@@ -1622,12 +1627,27 @@ function crmUtmFill(aoa, S){
   return n; }
 function findHeaderRow(aoa, name){ for (var i = 0; i < Math.min(aoa.length, 25); i++) if (findCol(aoa[i], name) >= 0) return i; return -1; }
 function classifyStatus(status, S){
-  var l = status.toLowerCase(), ov = S.qlOverride[l];
+  S = S || {};
+  var ovMap = S.qlOverride || {};
+  var l = String(status || "").toLowerCase(), ln = l.replace(/[-_]+/g, " "), ov = ovMap[l];
   if (ov === "QL") return {ql: true, reason: "Manual override"};
   if (ov === "Not QL") return {ql: false, reason: "Manual override"};
-  var k;
-  for (k = 0; k < S.qlNeg.length; k++) if (S.qlNeg[k] && l.indexOf(S.qlNeg[k].toLowerCase()) >= 0) return {ql: false, reason: "Negative intent: " + S.qlNeg[k]};
-  for (k = 0; k < S.qlPos.length; k++) if (S.qlPos[k] && l.indexOf(S.qlPos[k].toLowerCase()) >= 0) return {ql: true, reason: "Buying intent: " + S.qlPos[k]};
+  var neg = Array.isArray(S.qlNeg) ? S.qlNeg : QL_NEG_DEF;
+  var pos = Array.isArray(S.qlPos) ? S.qlPos : QL_POS_DEF;
+  var k, w;
+  for (k = 0; k < neg.length; k++){
+    w = neg[k] ? String(neg[k]).toLowerCase() : "";
+    if (w && (l.indexOf(w) >= 0 || ln.indexOf(w.replace(/[-_]+/g, " ")) >= 0)) return {ql: false, reason: "Negative intent: " + neg[k]};
+  }
+  for (k = 0; k < pos.length; k++){
+    w = pos[k] ? String(pos[k]).toLowerCase() : "";
+    if (w && (l.indexOf(w) >= 0 || ln.indexOf(w.replace(/[-_]+/g, " ")) >= 0)) return {ql: true, reason: "Buying intent: " + pos[k]};
+  }
+  if (Array.isArray(S.qlStatuses)){
+    for (k = 0; k < S.qlStatuses.length; k++){
+      if (S.qlStatuses[k] && l === String(S.qlStatuses[k]).trim().toLowerCase()) return {ql: true, reason: "Qualified status: " + S.qlStatuses[k]};
+    }
+  }
   return {ql: false, reason: "No buying intent yet (early stage)"};
 }
 function campKey(name){ return clean(name).toLowerCase(); }
@@ -2084,6 +2104,9 @@ function clone(o){ return JSON.parse(JSON.stringify(o)); }
 /* saved settings + any defaults added since (keeps new column names) */
 function mergeSettings(saved){
   var d = Object.assign(clone(DEFAULT_SETTINGS), saved || {});
+  if (!Array.isArray(d.qlPos)) d.qlPos = QL_POS_DEF.slice();
+  if (!Array.isArray(d.qlNeg)) d.qlNeg = QL_NEG_DEF.slice();
+  if (!d.qlOverride || typeof d.qlOverride !== "object") d.qlOverride = {};
   d.cols = {meta: Object.assign(clone(DEFAULT_SETTINGS.cols.meta), ((saved || {}).cols || {}).meta || {}), crm: Object.assign(clone(DEFAULT_SETTINGS.cols.crm), ((saved || {}).cols || {}).crm || {})};
   return d;
 }
@@ -2092,6 +2115,9 @@ function lsKey(){ return LS_KEY + (typeof sb !== "undefined" && sb && sb.org ? "
 function loadSettings(){ var s = null; try { s = JSON.parse(localStorage.getItem(lsKey()) || "null"); } catch (e) {}
   var d = clone(DEFAULT_SETTINGS); if (!s) return d;
   for (var k in d) if (k in s) d[k] = s[k];
+  if (!Array.isArray(d.qlPos)) d.qlPos = QL_POS_DEF.slice();
+  if (!Array.isArray(d.qlNeg)) d.qlNeg = QL_NEG_DEF.slice();
+  if (!d.qlOverride || typeof d.qlOverride !== "object") d.qlOverride = {};
   if (s.objective) d.objective = s.objective;
   if (s.brandObjectives) d.brandObjectives = s.brandObjectives;
   d.cols.meta = Object.assign(clone(DEFAULT_SETTINGS.cols.meta), (s.cols || {}).meta || {}); d.cols.crm = Object.assign(clone(DEFAULT_SETTINGS.cols.crm), (s.cols || {}).crm || {});
@@ -5827,10 +5853,15 @@ function card(title, extra, body, span, i){ return el("div", {cls: "card2 anim "
 
 function statusKind(status, S){
   if (!status || status === "(no status)") return "other";
+  S = S || {};
   var c = classifyStatus(status, S);
   if (c.ql) return "ql";
-  var l = String(status).toLowerCase();
-  for (var k = 0; k < S.qlNeg.length; k++) if (S.qlNeg[k] && l.indexOf(S.qlNeg[k].toLowerCase()) >= 0) return "junk";
+  var l = String(status).toLowerCase(), ln = l.replace(/[-_]+/g, " ");
+  var neg = Array.isArray(S.qlNeg) ? S.qlNeg : QL_NEG_DEF;
+  for (var k = 0; k < neg.length; k++){
+    var w = neg[k] ? String(neg[k]).toLowerCase() : "";
+    if (w && (l.indexOf(w) >= 0 || ln.indexOf(w.replace(/[-_]+/g, " ")) >= 0)) return "junk";
+  }
   return "other";
 }
 function statusBreakdownFromMap(statusN, S){
@@ -5843,6 +5874,10 @@ function statusBreakdownFromMap(statusN, S){
   });
   list.sort(function(a, b){ return b.n - a.n; });
   return {ql: ql, junk: junk, other: other, list: list};
+}
+function formatQualJunkRatio(ql, junk){
+  if (!isNum(ql) || !isNum(junk) || junk <= 0) return null;
+  return (ql / junk).toFixed(2) + " : 1";
 }
 function toggleStatusQualified(st){
   if (!st || st === "(no status)") return;
@@ -5859,9 +5894,9 @@ function buildLeadQualificationSection(R, rows, T){
   var platLabel = isGoogle() ? "Google" : "Meta";
   var campsAll = R.camps.filter(function(c){ return brandOK(c.brand); });
   var selCamp = state.ovCampFilter || "All";
-  if (selCamp !== "All" && !campsAll.some(function(c){ return c.campaign === selCamp; })) selCamp = "All";
+  if (selCamp !== "All" && !campsAll.some(function(c){ return campKey(c.campaign) === campKey(selCamp); })) selCamp = "All";
   var qStr = (state.ovSearch || "").trim().toLowerCase();
-  var filtRows = selCamp === "All" ? rows : rows.filter(function(a){ return a.campaign === selCamp; });
+  var filtRows = selCamp === "All" ? rows : rows.filter(function(a){ return campKey(a.campaign) === campKey(selCamp); });
   var fT = selCamp === "All" ? T : sumRows(filtRows);
   var sbData = statusBreakdownFromMap(fT.statusN, S);
   var allStData = statusBreakdownFromMap(T.statusN, S);
@@ -5882,7 +5917,7 @@ function buildLeadQualificationSection(R, rows, T){
   var cSel = el("select", {"aria-label": "Filter by campaign"},
     [el("option", {value: "All", selected: selCamp === "All" ? true : null, text: "All Campaigns (" + campsAll.length + ")"})].concat(
       campsAll.slice().sort(function(a, b){ return (b.spend || 0) - (a.spend || 0) || b.crm - a.crm; }).map(function(c){
-        return el("option", {value: c.campaign, selected: selCamp === c.campaign ? true : null, text: c.campaign});
+        return el("option", {value: c.campaign, selected: selCamp !== "All" && campKey(selCamp) === campKey(c.campaign) ? true : null, text: c.campaign});
       })
     )
   );
@@ -5924,9 +5959,12 @@ function buildLeadQualificationSection(R, rows, T){
     wrap.appendChild(pillsBar);
   }
 
-  // 7-Card KPI Strip
+  // 8-Card KPI Strip (includes Qualification %, Junk %, and Qual : Junk Ratio)
   var totalCrm = fT.crm || 0;
-  var qualN = sbData.ql, junkN = sbData.junk, pendN = fT.pend || 0;
+  var qualN = sbData.ql, junkN = sbData.junk, otherN = sbData.other, pendN = fT.pend || 0;
+  var qjRatio = totalCrm ? formatQualJunkRatio(qualN, junkN) : null;
+  var qjSub = !totalCrm ? "No CRM leads" : (fInt(qualN) + " qual vs " + fInt(junkN) + " junk");
+  var qjCls = qjRatio ? (qualN >= junkN ? "good" : "bad") : "";
   var cpqlVal = isNum(fT.spend) && qualN > 0 ? fT.spend / qualN : null;
   var lqKpi = function(label, val, sub, valCls){
     return el("div", {cls: "lq-kpi"},
@@ -5940,6 +5978,7 @@ function buildLeadQualificationSection(R, rows, T){
     lqKpi("CRM Leads", fInt(totalCrm), "From CRM data"),
     lqKpi("Qualification %", totalCrm ? fPct(qualN / totalCrm) : "N/A", fInt(qualN) + " qualified leads", "good"),
     lqKpi("Junk %", totalCrm ? fPct(junkN / totalCrm) : "N/A", fInt(junkN) + " junk leads", "bad"),
+    lqKpi("Qual : Junk Ratio", qjRatio || "N/A", qjSub, qjCls),
     lqKpi("Not contacted %", totalCrm ? fPct(pendN / totalCrm) : "N/A", fInt(pendN) + " not contacted", "warn"),
     lqKpi("Cost Per Lead (CPL)", isNum(fT.cpl) ? fINR2(fT.cpl) : "N/A", "Spend / " + platLabel + "-Attributed Leads"),
     lqKpi("Cost Per Qualified (CPQL)", isNum(cpqlVal) ? fINR(cpqlVal) : "N/A", "Spend / " + platLabel + "-Attributed Qualified", "cpql")
@@ -5961,8 +6000,9 @@ function buildLeadQualificationSection(R, rows, T){
       var cTotal = c.crm || 0;
       var qPct = cTotal ? (cSb.ql / cTotal) * 100 : 0;
       var jPct = cTotal ? (cSb.junk / cTotal) * 100 : 0;
+      var cRatio = cTotal ? formatQualJunkRatio(cSb.ql, cSb.junk) : null;
       var isCrmOnly = c.nocamp || !c.metaAds || (!isNum(c.spend) || c.spend === 0);
-      var isActive = selCamp === c.campaign;
+      var isActive = selCamp !== "All" && campKey(selCamp) === campKey(c.campaign);
       var rowEl = el("div", {cls: "lq-camp" + (isActive ? " active" : ""), title: "Click to cross-filter by " + c.campaign, onclick: function(){
         state.ovCampFilter = isActive ? "All" : c.campaign;
         render();
@@ -5973,10 +6013,12 @@ function buildLeadQualificationSection(R, rows, T){
             isCrmOnly ? el("span", {cls: "lq-crm-only", text: "CRM Only"}) : null
           ),
           el("span", {cls: "lq-camp-meta"},
-            el("span", {text: (isNum(c.spend) ? fINR(Math.round(c.spend)) : "₹0") + " · " + fInt(cTotal) + " leads · "}),
-            el("b", {cls: "q", text: qPct.toFixed(1) + "% qual"}),
+            el("span", {text: (isNum(c.spend) ? fINR(Math.round(c.spend)) : "N/A") + " · " + fInt(cTotal) + " leads · "}),
+            el("b", {cls: "q", text: cTotal ? qPct.toFixed(1) + "% qual" : "N/A qual"}),
             el("span", {text: " · "}),
-            el("b", {cls: "j", text: jPct.toFixed(1) + "% junk"})
+            el("b", {cls: "j", text: cTotal ? jPct.toFixed(1) + "% junk" : "N/A junk"}),
+            el("span", {text: " · "}),
+            el("b", {cls: "r", text: (cRatio || "N/A") + " Q:J"})
           )
         ),
         el("div", {cls: "lq-bar"},
@@ -6028,6 +6070,12 @@ function buildLeadQualificationSection(R, rows, T){
       ));
     });
   }
+  var stSummary = totalCrm ? el("div", {cls: "lq-st-summary"},
+    el("span", null, "Qualified: ", el("b", {cls: "q", text: fInt(qualN) + " (" + fPct(qualN / totalCrm) + ")"})),
+    el("span", null, "Junk: ", el("b", {cls: "j", text: fInt(junkN) + " (" + fPct(junkN / totalCrm) + ")"})),
+    el("span", null, "Other: ", el("b", {text: fInt(otherN) + " (" + fPct(otherN / totalCrm) + ")"})),
+    el("span", null, "Qual : Junk: ", el("b", {cls: qjCls === "good" ? "q" : (qjCls === "bad" ? "j" : ""), text: qjRatio || "N/A"}))
+  ) : null;
   var rightCard = el("div", {cls: "lq-card"},
     el("div", {cls: "lq-card-h"},
       el("div", null,
@@ -6035,6 +6083,7 @@ function buildLeadQualificationSection(R, rows, T){
         el("div", {cls: "lq-card-sub", text: "Click any status to toggle Qualified classification"})
       )
     ),
+    stSummary,
     stList
   );
 
