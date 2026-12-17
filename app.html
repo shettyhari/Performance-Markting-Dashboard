@@ -5017,10 +5017,44 @@ function crmSourceName(file, S){
   var x = crmExtras(S).filter(function(e){ return e.file === file; })[0];
   return x ? x.label : String(file || "");
 }
+/* TeleCRM: pull every lead created in a date range again (fills gaps, refreshes old statuses), one day per call
+   so each stays inside the server's time limit; stops on the first error and can be resumed from that day */
+function crmBackfillBox(C){
+  var B = C.bf || (C.bf = {}), tzm = sb.org && isFinite(+sb.org.tz_offset_min) ? +sb.org.tz_offset_min : 330, today = isoDay(dayOf(Date.now() + tzm * 60000));
+  var fromI = el("input", {type: "date", value: B.from || today.slice(0, 8) + "01", max: today, disabled: B.running ? true : null, "aria-label": "Re-sync from"});
+  var toI = el("input", {type: "date", value: B.to || today, max: today, disabled: B.running ? true : null, "aria-label": "Re-sync to"});
+  fromI.addEventListener("change", function(){ B.from = fromI.value; }); toI.addEventListener("change", function(){ B.to = toI.value; });
+  var days = function(a, b){ var out = [], t = Date.parse(a + "T00:00:00Z"), e = Date.parse(b + "T00:00:00Z"); for (; t <= e && out.length < 400; t += 864e5) out.push(new Date(t).toISOString().slice(0, 10)); return out; };
+  var run = function(){
+    var a = fromI.value, b = toI.value; if (!a || !b || a > b){ toast("Choose a start date on or before the end date."); return; }
+    var list = days(a, b); B.from = a; B.to = b; B.running = true; B.stop = false; B.i = 0; B.n = list.length; B.saved = 0; B.fresh = 0; B.partial = []; B.err = null; B.done = false; render();
+    var step = function(){
+      if (B.stop || B.i >= list.length){ B.running = false; B.done = !B.stop; render(); dbRefreshLists().catch(function(){}).then(function(){ if (state.source === "db") dbOpen(true).catch(function(){}); }); return; }
+      var d = list[B.i];
+      provApi("crm", "sync", {from: d, to: d}).then(function(r){
+        if (r.error) throw new Error(r.error);
+        B.saved += r.saved || 0; B.fresh += r.new_leads || 0; if (r.partial) B.partial.push(d); B.i++; render(); step();
+      }).catch(function(e){ B.err = d + ": " + e.message; B.running = false; B.from = d; render(); });
+    };
+    step();
+  };
+  var box = el("div", {cls: "group", style: "margin-top:12px"}, el("h3", {text: "Re-sync past leads"}),
+    el("div", {cls: "small", text: "Pulls every lead created on these days from TeleCRM again, with its current status, owner and campaign. Use it once to fill a gap or refresh old statuses. One day at a time; keep this page open until it finishes."}),
+    el("div", {cls: "rep-controls"}, el("label", {cls: "field rep-field"}, el("span", {cls: "small", text: "From"}), fromI), el("label", {cls: "field rep-field"}, el("span", {cls: "small", text: "To"}), toI),
+      el("div", {cls: "rep-actions"}, B.running ? el("button", {cls: "btn ghost", type: "button", onclick: function(){ B.stop = true; }}, "Stop after this day")
+        : el("button", {cls: "btn", type: "button", onclick: run}, B.err ? "Resume from " + B.from : "Re-sync these days"))));
+  if (B.running || B.done || B.err) box.appendChild(el("div", {cls: "msg " + (B.err ? "err" : B.done ? "ok" : ""), text:
+    (B.running ? "Working… day " + (B.i + 1) + " of " + B.n + ". " : B.done ? "Done: " + B.n + " day" + (B.n === 1 ? "" : "s") + ". " : "Stopped after " + B.i + " of " + B.n + " days. ") +
+    fInt(B.saved) + " leads saved (" + fInt(B.fresh) + " new to the dashboard)." + (B.partial.length ? " These days had more leads than one run could take; run them again: " + B.partial.join(", ") + "." : "") + (B.err ? " Error on " + B.err : "")}));
+  return box;
+}
 function crmSyncText(d, S){
   var acc = d.accounts || [], line = function(a){ return a.label + ": " + (a.error ? "failed (" + a.error + ")" : a.skipped ? a.skipped : fInt(a.saved || 0) + " leads (" + fInt(a.new_leads || 0) + " new, " + fInt(a.updated || 0) + " updated)"); };
   var t = acc.length > 1 ? "Synced " + fInt(d.saved || 0) + " leads · " + acc.map(line).join(" · ")
     : "Synced " + fInt(d.saved || d.received || 0) + " leads from " + (S.crmProvider || "CRM") + " (" + fInt(d.new_leads || 0) + " new, " + fInt(d.updated || 0) + " updated).";
+  var f = (acc[0] || {}).fetch;
+  if (f && f.mode === "recent") t += " Checked leads created since " + f.since + " (" + fInt(f.new_in_crm || 0) + ") and leads with any activity since then (" + fInt(f.with_activity || 0) + ").";
+  if (d.partial) t += " Not everything fitted in one run: the next sync carries on.";
   if (d.id_clashes) t += " " + fInt(d.id_clashes) + " lead" + (d.id_clashes === 1 ? "" : "s") + " skipped: the same lead id already came from another TeleCRM workspace, so it was not overwritten" +
     (acc.some(function(a){ return a.id_clash_examples; }) ? " (e.g. " + [].concat.apply([], acc.map(function(a){ return a.id_clash_examples || []; })).slice(0, 3).join(", ") + ")" : "") + ".";
   return t;
@@ -5178,8 +5212,9 @@ function crmPanel(){
     el("label", {cls: "field rep-field"}, el("span", {cls: "small", text: "Sync frequency"}), freqSel),
     el("label", {cls: "field rep-field"}, el("span", {cls: "small", text: "Active hours"}), hoursSel),
     String(S.crmSyncFrequency) === "daily" ? el("label", {cls: "field rep-field"}, el("span", {cls: "small", text: "Daily sync time"}), hourSel) : null,
-    el("label", {cls: "field rep-field"}, el("span", {cls: "small", text: "Date range to refresh"}), rangeSel));
+    /TeleCRM/i.test(S.crmProvider || "TeleCRM") ? null : el("label", {cls: "field rep-field"}, el("span", {cls: "small", text: "Date range to refresh"}), rangeSel));
   sg.appendChild(schedGrid);
+  if (/TeleCRM/i.test(S.crmProvider || "TeleCRM")) sg.appendChild(el("div", {cls: "small", text: "Each sync brings in leads created since the last sync and refreshes every lead with any activity since then (status change, call, reassignment), so statuses stay current. To fill a gap or refresh older leads, use Re-sync past leads below."}));
 
   /* Manual Sync Action */
   var runCrmSync = function(){
@@ -5202,6 +5237,7 @@ function crmPanel(){
     sg.appendChild(el("div", {cls: "row-add", style: "margin-top:12px"}, syncBtn, el("span", {cls: "small", text: "Pulls recent leads immediately using your CRM API key and updates the dashboard."})));
   }
   if (C.syncMsg) sg.appendChild(el("div", {cls: "msg " + (C.syncMsg.kind === "err" ? "err" : C.syncMsg.kind === "warn" ? "warn" : "ok"), text: C.syncMsg.text}));
+  if (canRun && /TeleCRM/i.test(S.crmProvider || "TeleCRM")) sg.appendChild(crmBackfillBox(C));
 
   // Upload history & last sync status
   var u = (sb.uploads || []).filter(function(x){ return x.crm_file && (x.crm_file.indexOf("CRM API") >= 0 || x.crm_file === "CRM push"); })[0];

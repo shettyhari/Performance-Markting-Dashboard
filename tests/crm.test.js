@@ -243,7 +243,9 @@ test("syncCrm(): pulls every TeleCRM workspace with its own token and Enterprise
       const ent = (s.match(/enterprise\/([^/]+)\/lead/) || [])[1], auth = opts.headers.Authorization;
       calls.push([ent, auth]);
       if (ent === "ENT-3") return { ok: false, status: 401, text: async () => "Unauthorized", json: async () => ({}) };
-      const lead = (id) => ({ id, status: "New", fields: { "Created On": "2026-11-20 10:00:00" } });
+      const now = new Date(Date.now() - 600e3).toISOString().replace("T", " ").slice(0, 19), body = JSON.parse(opts.body || "{}");
+      const lead = (id) => ({ id, status: "New", fields: { "Created On": now } });
+      if (body.actions) return db.jsonResp({ data: [], total_count: 0 });   // no other activity since the last sync
       return db.jsonResp(s.indexOf("skip=0") >= 0 ? (ent === "ENT-1" ? [lead("N-1"), lead("N-2")] : [lead("S-1")]) : []);
     }
     return db.fn(url, opts);
@@ -260,6 +262,43 @@ test("syncCrm(): pulls every TeleCRM workspace with its own token and Enterprise
       assert.deepStrictEqual(r.accounts.map((a) => [a.label, a.saved === undefined ? "error" : a.saved]), [["North", 2], ["South", 1], ["West", "error"]]);
       assert.ok(/West/.test(r.warning));
       assert.deepStrictEqual(db.store.posted.map((x) => x.lead_id + "@" + x.source_file), ["N-1@CRM API · auto-sync", "N-2@CRM API · auto-sync", "S-1@CRM API · South"]);
+    });
+  } finally { global.fetch = origFetch; }
+});
+
+/* ---------- TeleCRM: date ranges, activity since the last sync, all pages ---------- */
+test("TeleCRM: a date range asks for created_on in Unix ms and pages to total_count; a normal run also asks for leads with activity since the last sync", async () => {
+  const origFetch = global.fetch;
+  const db = fakeDb([]), bodies = [];
+  const mk = (i, day) => ({ id: "L" + i, fields: { status: i % 3 ? "Lost" : "Details Shared", created_on: day + " 10:00:00" } });
+  global.fetch = async (url, opts) => {
+    const s = String(url);
+    if (s.indexOf("/rest/v1/rpc/get_org_secret") >= 0) return db.jsonResp("TOKEN");
+    if (s.indexOf("telecrm.in") >= 0) {
+      const body = JSON.parse(opts.body), skip = +(s.match(/skip=(\d+)/) || [])[1]; bodies.push([skip, body]);
+      if (body.actions) return db.jsonResp({ data: [mk(900, "2026-10-02")], total_count: 1 });   // an old lead whose status changed
+      const cf = body.fields && body.fields.created_on, nov5 = Date.parse("2026-11-05T05:00:00Z");
+      const all = cf && cf.from <= nov5 && cf.to >= nov5 ? Array.from({ length: 230 }, (_, i) => mk(i, "2026-11-05")) : [];   // honours the created_on filter
+      return db.jsonResp({ data: all.slice(skip, skip + 100), total_count: all.length, skip, limit: 100 });
+    }
+    return db.fn(url, opts);
+  };
+  try {
+    await DB.withOrg(Object.assign({}, ORG, { id: "00000000-0000-4000-8000-0000000000ac" }), async () => {
+      const S = { crmProvider: "TeleCRM", crmEnterpriseId: "ENT-1" };
+      const r = await CRMLib.syncCrm(S, { from: "2026-11-05", to: "2026-11-05" });
+      const c = bodies[0][1].fields.created_on;
+      assert.strictEqual(typeof c.from, "number"); assert.strictEqual(c.from, Date.parse("2026-11-05T00:00:00Z") - 330 * 60000, "workspace day start in Unix ms");
+      assert.strictEqual(c.to, c.from + 864e5 - 1000);
+      assert.deepStrictEqual(bodies.map((b) => b[0]), [0, 0, 100, 200], "first page checked, then every page to total_count");
+      assert.strictEqual(r.saved, 230); assert.ok(!bodies.some((b) => b[1].actions), "a date range doesn't ask for activity");
+      assert.strictEqual(db.store.posted.filter((x) => x.status === "Lost").length, 153, "statuses as TeleCRM has them now");
+      bodies.length = 0; db.store.posted.length = 0;
+      const r2 = await CRMLib.syncCrm(S, {});
+      const act = bodies.find((b) => b[1].actions);
+      assert.ok(act && typeof act[1].actions.performed_at.from === "number", "activity since the last sync");
+      assert.ok(db.store.posted.some((x) => x.lead_id === "L900" && x.status === "Details Shared"), "an old lead's new status is saved");
+      assert.ok(r2.accounts[0].fetch && r2.accounts[0].fetch.mode === "recent");
     });
   } finally { global.fetch = origFetch; }
 });
