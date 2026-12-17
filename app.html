@@ -1297,6 +1297,7 @@ body.side-mini .side-sec{border-top-color:var(--chrome-line)}
 .lq-pill{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:600;border:1px solid transparent;cursor:pointer;transition:transform .12s,opacity .12s;background:var(--band);color:var(--fg)}
 .lq-pill:hover{transform:translateY(-1px);opacity:.9}
 .lq-pill.ql{background:var(--good-bg);color:var(--good);border-color:color-mix(in srgb,var(--good) 24%,transparent)}
+.lq-acct{margin-top:14px}.lq-acct .lq-card-h{flex-wrap:wrap;gap:10px}.lq-acct tr.sel td{background:var(--accent-bg, rgba(255,176,32,.12))}
 .lq-pill.junk{background:var(--bad-bg);color:var(--bad);border-color:color-mix(in srgb,var(--bad) 24%,transparent)}
 .lq-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}
 @media (min-width:1020px){ .lq-kpis{grid-template-columns:repeat(4,minmax(0,1fr))} }
@@ -6090,7 +6091,72 @@ function buildLeadQualificationSection(R, rows, T){
   );
 
   wrap.appendChild(el("div", {cls: "lq-grid"}, leftCard, rightCard));
+  wrap.appendChild(buildAcctQualCard(campsAll, qStr, S, platLabel));
   return wrap;
+}
+/* ---------- qualification by ad account and campaign (Overview) ----------
+   Ad account of a campaign = the account(s) its Meta / Google rows came from (Meta API sync: "Meta API · <account> · act_…";
+   uploads: the file). A campaign name in several accounts goes under the one with the most spend (CRM leads carry only the
+   campaign name, so they can't be split by account). Ratios from summed totals; N/A when a denominator is 0. */
+function acctLabel(src){
+  src = String(src || ""); var m = /^(?:Meta|Google Ads) API · (.*) · (act_)?[\w-]+$/.exec(src);
+  if (m) return m[1] || src; return src ? "Upload · " + src : "Uploaded data";
+}
+function campAcctMap(rows, lab){
+  var o = {}; (rows || []).forEach(function(m){ var k = campKey(m.campaign), a = lab(m) || "Unknown account", x = o[k] || (o[k] = {}); x[a] = (x[a] || 0) + (Number(m.spend) || 0); }); return o;
+}
+function campAccts(name){
+  var x = state.campAcct && state.campAcct[campKey(name)]; if (!x) return [];
+  return Object.keys(x).sort(function(a, b){ return x[b] - x[a]; });
+}
+function qualRow(c, S){
+  var sb2 = statusBreakdownFromMap(c.statusN, S), crm = c.crm || 0, sp = isNum(c.spend) ? c.spend : null, ui = isNum(c.ui) ? c.ui : null;
+  return {spend: sp, ui: ui, crm: crm, q: sb2.ql, j: sb2.junk, o: sb2.other, pend: c.pend || 0,
+    qPct: crm ? sb2.ql / crm : null, jPct: crm ? sb2.junk / crm : null, qj: crm ? formatQualJunkRatio(sb2.ql, sb2.junk) : null,
+    cpl: sp !== null && ui ? sp / ui : null, cpql: sp !== null && sb2.ql ? sp / sb2.ql : null};
+}
+function addQual(t, r){ ["spend", "ui", "crm", "q", "j", "o", "pend"].forEach(function(k){ if (isNum(r[k])) t[k] = (t[k] || 0) + r[k]; }); return t; }
+function finishQual(t){
+  t.qPct = t.crm ? t.q / t.crm : null; t.jPct = t.crm ? t.j / t.crm : null; t.qj = t.crm ? formatQualJunkRatio(t.q || 0, t.j || 0) : null;
+  t.cpl = isNum(t.spend) && t.ui ? t.spend / t.ui : null; t.cpql = isNum(t.spend) && t.spend > 0 && t.q ? t.spend / t.q : null; return t;
+}
+function buildAcctQualCard(campsAll, qStr, S, platLabel){
+  var NOACC = "CRM only (no " + platLabel + " campaign)";
+  var rows = campsAll.map(function(c){
+    var acc = campAccts(c.campaign), meta = !c.nocamp && c.metaAds && isNum(c.spend) && c.spend > 0;
+    var a = !meta && !acc.length ? NOACC : acc.length ? acc[0] : (state.campAcct ? "Unknown account" : "Uploaded data");
+    var r = Object.assign({account: a, also: acc.slice(1), campaign: c.campaign, brand: c.brand}, qualRow(c, S));
+    if (a === NOACC){ r.spend = null; r.ui = null; r.cpl = null; r.cpql = null; }   /* no ad campaign behind these leads: spend is unknown, not 0 */
+    return r; })
+    .filter(function(r){ return r.crm || r.spend || r.ui; });
+  var accs = {}; rows.forEach(function(r){ var t = accs[r.account] || (accs[r.account] = {account: r.account, n: 0}); t.n++; addQual(t, r); });
+  var accList = Object.keys(accs).map(function(k){ return finishQual(accs[k]); }).sort(function(a, b){ return (a.account === NOACC) - (b.account === NOACC) || (b.spend || 0) - (a.spend || 0) || b.crm - a.crm; });
+  var selA = state.ovAcct || "All"; if (selA !== "All" && !accs[selA]) selA = "All";
+  var shown = rows.filter(function(r){ return (selA === "All" || r.account === selA) && (!qStr || (r.campaign + " " + r.account).toLowerCase().indexOf(qStr) >= 0); })
+    .sort(function(a, b){ return accList.indexOf(accs[a.account]) - accList.indexOf(accs[b.account]) || (b.spend || 0) - (a.spend || 0) || b.crm - a.crm; });
+  var tot = finishQual(shown.reduce(addQual, {account: "Total", campaign: fInt(shown.length) + " campaigns"}));
+  var qCols = function(){ return [
+    {k: "spend", label: platLabel + " spend", t: "inr"}, {k: "ui", label: platLabel + " leads", t: "int"}, {k: "crm", label: "CRM leads", t: "int"},
+    {k: "q", label: "Qualified", t: "int"}, {k: "j", label: "Junk", t: "int"}, {k: "o", label: "Other / pending", t: "int"},
+    {k: "qPct", label: "Qual %", t: "pct", flag: function(r){ return isNum(r.qPct) && isNum(tot.qPct) && r.crm >= 10 ? (r.qPct >= tot.qPct ? "good" : null) : null; }},
+    {k: "jPct", label: "Junk %", t: "pct", flag: function(r){ return isNum(r.jPct) && isNum(tot.jPct) && r.crm >= 10 && r.jPct > tot.jPct * 1.2 ? "bad" : null; }},
+    {k: "qj", label: "Qual : Junk", t: "text", get: function(r){ return r.qj || "N/A"; }}, {k: "cpl", label: "CPL", t: "inr"}, {k: "cpql", label: "CPQL", t: "inr"}]; };
+  var aSel = el("select", {"aria-label": "Ad account"}, [el("option", {value: "All", text: "All ad accounts (" + accList.length + ")"})].concat(accList.map(function(a){
+    return el("option", {value: a.account, selected: selA === a.account ? true : null, text: a.account + " · " + fInt(a.n) + " campaign" + (a.n === 1 ? "" : "s")}); })));
+  aSel.addEventListener("change", function(){ state.ovAcct = aSel.value; render(); });
+  var accTbl = table("lq-acct", [{k: "account", label: "Ad account", t: "text", cls: "name", render: function(r){
+      return el("button", {type: "button", cls: "linkbtn", title: "Show this account's campaigns", onclick: function(){ state.ovAcct = selA === r.account ? "All" : r.account; render(); }}, r.account); }},
+    {k: "n", label: "Campaigns", t: "int"}].concat(qCols()), accList, {noTools: true, total: finishQual(accList.reduce(addQual, {account: "All ad accounts", n: rows.length})), rowCls: function(r){ return r.account === selA ? "sel" : ""; }});
+  var campTbl = table("lq-acct-camps", [{k: "account", label: "Ad account", t: "text", cls: "nowrap", render: function(r){
+      return el("span", null, r.account, r.also.length ? el("div", {cls: "small", title: "Same campaign name also in: " + r.also.join(", "), text: "+ also in " + r.also.length + " more"}) : null); }},
+    {k: "campaign", label: "Campaign", t: "text", cls: "name"}].concat(qCols()), shown, {noTools: true, total: tot, totalBottom: true});
+  var note = state.campAcct ? "Ad account = the account the campaign's " + platLabel + " data was synced from (uploaded files show the file name). " :
+    "Ad accounts show once " + platLabel + " data comes from the database (connected ad accounts); this data was uploaded, so it is grouped as uploaded data. ";
+  return el("div", {cls: "lq-card lq-acct"},
+    el("div", {cls: "lq-card-h"}, el("div", null, el("h3", {text: "Qualification by " + platLabel + " ad account and campaign"}),
+      el("div", {cls: "lq-card-sub", text: note + "Qualified / junk = CRM statuses (QL statuses page); Qual % and Junk % of CRM leads; CPQL = spend ÷ qualified. A campaign in several accounts sits under the one with the most spend."})),
+      el("label", {cls: "lq-fgrp"}, el("span", {text: "Ad account"}), aSel)),
+    accTbl, el("h3", {style: "margin:14px 0 6px", text: selA === "All" ? "Campaigns" : "Campaigns in " + selA}), campTbl);
 }
 
 function viewOverview(){
@@ -7010,7 +7076,7 @@ function tryBuild(fromList){
   var first = state.source !== "upload", comb = state.metaFiles.length ? combineMeta(state.metaFiles) : {aoa: [], fileOf: [], dropped: 0, droppedFrom: {}, currencies: []};
   document.getElementById("team-banner").hidden = true;
   crmUtmFill(crm.aoa);
-  state.raw = {meta: comb.aoa, crm: crm.aoa, metaFileOf: comb.fileOf};
+  state.raw = {meta: comb.aoa, crm: crm.aoa, metaFileOf: comb.fileOf}; state.campAcct = null;
   state.metaReplaced = comb.dropped ? comb.droppedFrom : null;
   if (comb.dropped) toast(fInt(comb.dropped) + " Meta rows replaced by a later file for the same campaign and day (" + Object.keys(comb.droppedFrom).join(", ") + ")");
   var mrows = Math.max(0, comb.aoa.length - 1);
@@ -8049,7 +8115,7 @@ function dbLoad(range, onProgress){
   if (isGoogle()) return dbLoadGoogle(range, onProgress);
   var S = state.settings, cc = S.cols.crm, p = {meta: 0, crm: 0};
   var tell = function(){ if (onProgress) onProgress(p); };
-  var mq = function(){ var q = sb.client.from("meta_ad_rows").select("campaign,adset,ad,day,day_end,spend,results,result_indicator,currency,impressions,clicks,reach,brand" + (sb.noAdId ? "" : ",ad_id") + (sb.noPur ? "" : ",purchases,purchase_value")).order("id");
+  var mq = function(){ var q = sb.client.from("meta_ad_rows").select("campaign,adset,ad,day,day_end,spend,results,result_indicator,currency,impressions,clicks,reach,brand,source_file" + (sb.noAdId ? "" : ",ad_id") + (sb.noPur ? "" : ",purchases,purchase_value")).order("id");
     return range ? q.lte("day", isoDay(range.to)).gte("day_end", isoDay(range.from)) : q; };
   var cq = function(){ var q = sb.client.from("crm_leads").select("lead_id,created_on,lead_source,campaign,adset,ad,status,crm_brand,first_call,owner,manager,prev_lead,prev_created,dup_match,lead_name,phone,email,source_file").order("lead_id");
     return range ? q.gte("created_on", isoDay(range.from) + " 00:00:00").lt("created_on", isoDay(range.to + 1) + " 00:00:00") : q; };
@@ -8062,6 +8128,7 @@ function dbLoad(range, onProgress){
     sb.client.from("org_settings").select("settings,updated_at,updated_by").eq("org_id", sb.org.id).maybeSingle().then(function(r){ return r.error ? null : r.data; })])
   .then(function(res){
     var cur = res[0].length ? res[0][0].currency : "INR";
+    state.campAcct = campAcctMap(res[0], function(m){ return acctLabel(m.source_file); });   /* campaign → ad account(s), for Overview › by ad account */
     /* Purchases columns only when the workspace database has them (stored apart from Results, which stay leads) */
     var withPur = !sb.noPur;
     var meta = [["Campaign name", "Ad set name", "Ad name", "Amount spent (" + cur + ")", "Results", "Reporting starts", "Reporting ends", "Result indicator", "Impressions", "Link clicks", "Reach", "Brand", "Ad ID"].concat(withPur ? ["Purchases", "Purchases conversion value"] : [])]
@@ -8083,7 +8150,7 @@ function dbLoad(range, onProgress){
 function dbLoadGoogle(range, onProgress){
   var S = state.settings, cc = S.cols.crm, p = {meta: 0, crm: 0};
   var tell = function(){ if (onProgress) onProgress(p); };
-  var gq = function(){ var q = sb.client.from("google_ad_rows").select("campaign,campaign_id,day,spend,conversions,impressions,clicks,currency,brand").order("id");
+  var gq = function(){ var q = sb.client.from("google_ad_rows").select("campaign,campaign_id,day,spend,conversions,impressions,clicks,currency,brand,account_id,account_name").order("id");
     return range ? q.gte("day", isoDay(range.from)).lte("day", isoDay(range.to)) : q; };
   var cq = function(){ var q = sb.client.from("v_crm_google").select("lead_id,created_on,lead_source,utm_campaign,utm_content,status,crm_brand,first_call,owner,manager,prev_lead,prev_created,dup_match,lead_name,phone,email").order("lead_id");
     return range ? q.gte("created_on", isoDay(range.from) + " 00:00:00").lt("created_on", isoDay(range.to + 1) + " 00:00:00") : q; };
@@ -8092,6 +8159,7 @@ function dbLoadGoogle(range, onProgress){
     sb.client.from("org_settings").select("settings,updated_at,updated_by").eq("org_id", sb.org.id).maybeSingle().then(function(r){ return r.error ? null : r.data; })])
   .then(function(res){
     var cur = res[0].length ? res[0][0].currency : "INR", byId = {}; res[0].forEach(function(m){ if (m.campaign_id) byId[String(m.campaign_id)] = m.campaign; });
+    state.campAcct = campAcctMap(res[0], function(m){ return m.account_name || m.account_id || ""; });
     var meta = [["Campaign name", "Amount spent (" + cur + ")", "Results", "Reporting starts", "Reporting ends", "Impressions", "Link clicks", "Brand"]]
       .concat(res[0].map(function(m){ return [m.campaign, Number(m.spend), Number(m.conversions), m.day, m.day, Number(m.impressions || 0), Number(m.clicks || 0), m.brand || ""]; }));
     var crm = [[cc.id, cc.created, cc.source, cc.campaign, cc.adset, cc.ad, cc.status, cc.brand, cc.firstCall, cc.owner, cc.manager, "Previous lead", "Previous lead created", "Duplicate match", "Name", cc.phone, cc.email]]
