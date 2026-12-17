@@ -1297,7 +1297,7 @@ body.side-mini .side-sec{border-top-color:var(--chrome-line)}
 .lq-pill{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:600;border:1px solid transparent;cursor:pointer;transition:transform .12s,opacity .12s;background:var(--band);color:var(--fg)}
 .lq-pill:hover{transform:translateY(-1px);opacity:.9}
 .lq-pill.ql{background:var(--good-bg);color:var(--good);border-color:color-mix(in srgb,var(--good) 24%,transparent)}
-.lq-acct{margin-top:14px}.lq-acct .lq-card-h{flex-wrap:wrap;gap:10px}.lq-acct tr.sel td{background:var(--accent-bg, rgba(255,176,32,.12))}
+.lq-acct{margin-top:14px}.lq-tbar-td{min-width:170px}.lq-tbar{display:grid;gap:4px;min-width:150px}.lq-tbar-t{font-size:12px;white-space:nowrap}.lq-tbar-t .q{color:var(--good)}.lq-tbar-t .j{color:var(--bad)}.lq-acct .lq-card-h{flex-wrap:wrap;gap:10px}.lq-acct tr.sel td{background:var(--accent-bg, rgba(255,176,32,.12))}
 .lq-pill.junk{background:var(--bad-bg);color:var(--bad);border-color:color-mix(in srgb,var(--bad) 24%,transparent)}
 .lq-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}
 @media (min-width:1020px){ .lq-kpis{grid-template-columns:repeat(4,minmax(0,1fr))} }
@@ -2628,7 +2628,7 @@ function table(id, cols, rows, opts){
       var v = c.get ? c.get(r, isTotal) : r[c.k], txt = isTotal && c.totalText !== undefined ? c.totalText : (FMT[c.t] || FMT.text)(v);
       var fl = !isTotal && c.flag ? c.flag(r) : null;
       var cls = [c.t !== "text" ? "r num nowrap" : "", c.cls || "", (v === null || v === undefined || txt === "N/A") && c.t !== "text" ? "na" : "", fl ? "flag-" + fl : ""].join(" ").trim();
-      var td = el("td", {cls: cls}); if (c.render && !isTotal) td.appendChild(c.render(r)); else td.textContent = txt; tr.appendChild(td); });
+      var td = el("td", {cls: cls}); if (c.render && (!isTotal || c.renderTotal)) td.appendChild(c.render(r)); else td.textContent = txt; tr.appendChild(td); });
     return tr; }
   if (opts.total && !opts.totalBottom) tb.appendChild(rowEl(opts.total, true));
   shown.forEach(function(r, i){ tb.appendChild(rowEl(r, false, i ? shown[i - 1] : null)); });
@@ -6135,7 +6135,14 @@ function buildAcctQualCard(campsAll, qStr, S, platLabel){
   var shown = rows.filter(function(r){ return (selA === "All" || r.account === selA) && (!qStr || (r.campaign + " " + r.account).toLowerCase().indexOf(qStr) >= 0); })
     .sort(function(a, b){ return accList.indexOf(accs[a.account]) - accList.indexOf(accs[b.account]) || (b.spend || 0) - (a.spend || 0) || b.crm - a.crm; });
   var tot = finishQual(shown.reduce(addQual, {account: "Total", campaign: fInt(shown.length) + " campaigns"}));
-  var qCols = function(){ return [
+  /* green = qualified share, red = junk share of CRM leads, grey = other / pending (as in the campaign bars above) */
+  var qBar = function(r){ var q = isNum(r.qPct) ? r.qPct * 100 : 0, j = isNum(r.jPct) ? r.jPct * 100 : 0;
+    return el("div", {cls: "lq-tbar", title: r.crm ? fPct(r.qPct) + " qualified · " + fPct(r.jPct) + " junk · " + fPct((r.crm - r.q - r.j) / r.crm) + " other / pending" : "No CRM leads"},
+      el("div", {cls: "lq-tbar-t"}, el("b", {cls: "q", text: r.crm ? fPct(r.qPct) + " qual" : "N/A"}), r.crm ? el("span", {text: " · "}) : null, r.crm ? el("b", {cls: "j", text: fPct(r.jPct) + " junk"}) : null),
+      el("div", {cls: "lq-bar"}, q > 0 ? el("div", {cls: "lq-bar-q", style: "width:" + q.toFixed(2) + "%;min-width:3px"}) : null,
+        j > 0 ? el("div", {cls: "lq-bar-j", style: "width:" + j.toFixed(2) + "%;min-width:3px"}) : null)); };
+  var barCol = {k: "qPct", label: "Qualified vs junk", t: "text", get: function(r){ return r.qPct; }, render: qBar, renderTotal: true, cls: "lq-tbar-td"};
+  var qCols = function(){ return [barCol,
     {k: "spend", label: platLabel + " spend", t: "inr"}, {k: "ui", label: platLabel + " leads", t: "int"}, {k: "crm", label: "CRM leads", t: "int"},
     {k: "q", label: "Qualified", t: "int"}, {k: "j", label: "Junk", t: "int"}, {k: "o", label: "Other / pending", t: "int"},
     {k: "qPct", label: "Qual %", t: "pct", flag: function(r){ return isNum(r.qPct) && isNum(tot.qPct) && r.crm >= 10 ? (r.qPct >= tot.qPct ? "good" : null) : null; }},
