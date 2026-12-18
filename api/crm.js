@@ -67,7 +67,7 @@ module.exports = D.logged("crm", async function handler(req, res) {
       if (!anyKey) return send(res, 400, { error: "No CRM API key set: an admin adds it in Settings › Workspace › Tokens or Settings › Data connections." });
       if (me.role !== "admin" && me.role !== "editor") return send(res, 403, { error: "Only admins and editors can do this." });
       if (op === "sync") {
-        const out = await syncCrm(S, { from: req.query.from, to: req.query.to, force: true });
+        const out = await syncCrm(S, { from: req.query.from, to: req.query.to, skip: req.query.skip, force: true });
         return send(res, out.error ? 502 : 200, out);
       }
       return send(res, 400, { error: "Unknown op" });

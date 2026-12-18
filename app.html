@@ -5027,13 +5027,15 @@ function crmBackfillBox(C){
   var days = function(a, b){ var out = [], t = Date.parse(a + "T00:00:00Z"), e = Date.parse(b + "T00:00:00Z"); for (; t <= e && out.length < 400; t += 864e5) out.push(new Date(t).toISOString().slice(0, 10)); return out; };
   var run = function(){
     var a = fromI.value, b = toI.value; if (!a || !b || a > b){ toast("Choose a start date on or before the end date."); return; }
-    var list = days(a, b); B.from = a; B.to = b; B.running = true; B.stop = false; B.i = 0; B.n = list.length; B.saved = 0; B.fresh = 0; B.partial = []; B.err = null; B.done = false; render();
+    var list = days(a, b); B.from = a; B.to = b; B.running = true; B.stop = false; B.i = 0; B.n = list.length; B.saved = 0; B.fresh = 0; B.partial = []; B.err = null; B.done = false; B.skip = 0; render();
     var step = function(){
       if (B.stop || B.i >= list.length){ B.running = false; B.done = !B.stop; render(); dbRefreshLists().catch(function(){}).then(function(){ if (state.source === "db") dbOpen(true).catch(function(){}); }); return; }
       var d = list[B.i];
-      provApi("crm", "sync", {from: d, to: d}).then(function(r){
-        if (r.error) throw new Error(r.error);
-        B.saved += r.saved || 0; B.fresh += r.new_leads || 0; if (r.partial) B.partial.push(d); B.i++; render(); step();
+      provApi("crm", "sync", {from: d, to: d, skip: B.skip || 0}).then(function(r){
+        if (r.error || r.warning) throw new Error(r.error || r.warning);
+        B.saved += r.saved || 0; B.fresh += r.new_leads || 0; 
+        if (r.partial && r.next_skip > (B.skip || 0)){ B.skip = r.next_skip; render(); step(); return; }   // a big day: carry on where it stopped
+        B.skip = 0; if (r.partial) B.partial.push(d); B.i++; render(); step();
       }).catch(function(e){ B.err = d + ": " + e.message; B.running = false; B.from = d; render(); });
     };
     step();

@@ -293,6 +293,12 @@ test("TeleCRM: a date range asks for created_on in Unix ms and pages to total_co
       assert.deepStrictEqual(bodies.map((b) => b[0]), [0, 0, 100, 200], "first page checked, then every page to total_count");
       assert.strictEqual(r.saved, 230); assert.ok(!bodies.some((b) => b[1].actions), "a date range doesn't ask for activity");
       assert.strictEqual(db.store.posted.filter((x) => x.status === "Lost").length, 153, "statuses as TeleCRM has them now");
+      bodies.length = 0;
+      const realNow = Date.now; Date.now = () => realNow() + (bodies.some((b) => b[0] === 100) ? 60000 : 0);   // the time budget runs out part-way
+      let half; try { half = await CRMLib.syncCrm(S, { from: "2026-11-05", to: "2026-11-05" }); } finally { Date.now = realNow; }
+      assert.strictEqual(half.partial, true); assert.ok(half.next_skip === 200, "says where to carry on: " + half.next_skip);
+      const before = half.saved, rest = await CRMLib.syncCrm(S, { from: "2026-11-05", to: "2026-11-05", skip: String(half.next_skip) });
+      assert.strictEqual(before + rest.saved, 230, "the second call brings exactly the rest"); assert.ok(!rest.partial && !rest.next_skip);
       bodies.length = 0; db.store.posted.length = 0;
       const r2 = await CRMLib.syncCrm(S, {});
       const act = bodies.find((b) => b[1].actions);

@@ -71,6 +71,15 @@ if [ -z "${API_DOMAIN:-}" ]; then
 fi
 sed -i "/^API_DOMAIN=/d" /etc/lp.env && echo "API_DOMAIN=$API_DOMAIN" >> /etc/lp.env
 
+echo "== memory safety (2 GB swap when the server has none; a process killed for memory doesn't take Postgres down for good)"
+if [ -z "$(swapon --show --noheadings)" ] && [ ! -e /swapfile ]; then
+  fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile
+  grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
+mkdir -p /etc/systemd/system/postgresql@.service.d
+printf '[Service]\nOOMPolicy=continue\n' > /etc/systemd/system/postgresql@.service.d/oom.conf
+systemctl daemon-reload
+
 echo "== database (Postgres, localhost only)"
 systemctl enable --now postgresql >/dev/null
 sudo -u postgres psql -qtAc "select 1 from pg_database where datname = 'lp'" | grep -q 1 || sudo -u postgres createdb lp

@@ -217,8 +217,8 @@ async function telePage(entId, key, body, skip) {
     return { list, total: data && isFinite(+data.total_count) ? +data.total_count : null };
   }
 }
-async function teleAll(entId, key, body, t0, cap) {
-  const out = []; let skip = 0, total = null, partial = false;
+async function teleAll(entId, key, body, t0, cap, start = 0) {
+  const out = []; let skip = start, total = null, partial = false;
   for (;;) {
     if (Date.now() - t0 > TELE_BUDGET_MS) { partial = true; break; }
     const pg = await telePage(entId, key, body, skip);
@@ -227,7 +227,7 @@ async function teleAll(entId, key, body, t0, cap) {
     if (!pg.list.length || pg.list.length < 100 || (total !== null && skip >= total)) break;
     if (out.length >= cap) { partial = true; break; }
   }
-  return { list: out, total, partial };
+  return { list: out, total, partial, next: skip };
 }
 /* workspace day "YYYY-MM-DD" → Unix ms of its start */
 const dayMs = (day) => Date.parse(String(day).slice(0, 10) + "T00:00:00Z") - D.tzMs();
@@ -235,20 +235,20 @@ const ddmmyyyy = (ms) => { const d = new Date(ms + D.tzMs()); return pad(d.getUT
 const leadCreated = (item) => { const f = flat(item); for (const a of ALIAS.created) if (a in f && !blank(f[a][1])) return istStamp(f[a][1]); return null; };
 /* leads created in [fromMs, toMs); TeleCRM's created_on filter takes a Unix timestamp or its own date format, so the first page is
    checked: if TeleCRM read the bounds differently, it is asked again with DD/MM/YYYY HH:mm:ss; leads outside the range are dropped */
-async function teleCreated(entId, key, fromMs, toMs, t0, cap = TELE_MAX) {
+async function teleCreated(entId, key, fromMs, toMs, t0, cap = TELE_MAX, start = 0) {
   const fromDay = fmt(fromMs + D.tzMs()), toDay = fmt(toMs - 1 + D.tzMs());
   const inside = (it) => { const c = leadCreated(it); return !c || (c >= fromDay && c <= toDay); };
   let r = null;
   for (const fmtB of [(x) => x, ddmmyyyy]) {
     const body = { fields: { created_on: { from: fmtB(fromMs), to: fmtB(toMs - 1000) } } };
-    const first = await telePage(entId, key, body, 0);
+    const first = await telePage(entId, key, body, start);
     const out = first.list.filter((it) => !inside(it)).length;
     if (first.list.length && out > first.list.length / 4) continue;   // bounds not understood in this format
-    r = first.list.length < 100 || (first.total !== null && first.total <= 100) ? { list: first.list, total: first.total, partial: false } : await teleAll(entId, key, body, t0, cap);
+    r = first.list.length < 100 || (first.total !== null && first.total <= start + 100) ? { list: first.list, total: first.total, partial: false } : await teleAll(entId, key, body, t0, cap, start);
     break;
   }
   if (!r) throw new Error("TeleCRM didn't apply the created-date filter, so the date range can't be synced. Nothing was changed.");
-  return { list: r.list.filter(inside), total: r.total, partial: r.partial };
+  return { list: r.list.filter(inside), total: r.total, partial: r.partial, next: r.next };
 }
 /* three pages spread over the range (newest, middle, oldest) instead of only the newest leads */
 async function teleSpread(entId, key, fromMs, toMs) {
@@ -301,8 +301,8 @@ async function teleCrmLeads(entId, key, S, options) {
   if (options.from) {
     const from = dayMs(options.from), to = dayMs(options.to || options.from) + 864e5;
     if (!isFinite(from) || !isFinite(to) || to <= from) throw new Error("Choose a valid date range.");
-    const r = await teleCreated(entId, key, from, to, t0); add(r.list);
-    Object.assign(info, { mode: "range", from: options.from, to: options.to || options.from, crm_total: r.total, partial: r.partial });
+    const r = await teleCreated(entId, key, from, to, t0, TELE_MAX, Math.max(0, Math.floor(Number(options.skip) || 0))); add(r.list);
+    Object.assign(info, { mode: "range", from: options.from, to: options.to || options.from, crm_total: r.total, partial: r.partial }, r.partial ? { next_skip: r.next } : {});
   } else {
     let since = null;
     try { const u = await sbFetch("uploads?select=uploaded_at&crm_file=eq." + encodeURIComponent(options.sourceFile || "CRM API · auto-sync") + "&order=id.desc&limit=1"); since = u && u[0] && Date.parse(u[0].uploaded_at); } catch (e) {}
@@ -503,7 +503,7 @@ async function checkCrm(S, id, options = {}) {
 async function syncCrm(S, options = {}) {
   const accs = crmAccounts(S), files = accs.map((a) => a.file);
   const sum = { received: 0, saved: 0, new_leads: 0, updated: 0, without_lead_id: 0, id_clashes: 0 };
-  const accounts = []; let withKey = 0, ok = 0;
+  const accounts = []; let withKey = 0, ok = 0, nextSkip = 0;   // nextSkip: where the next call for the same range carries on
   for (const a of accs) {
     if (a.paused) { accounts.push({ label: a.label, skipped: a.id ? "not syncing yet (check it, then start syncing)" : "paused" }); continue; }
     const key = await D.orgSecret(a.secret);
@@ -513,7 +513,7 @@ async function syncCrm(S, options = {}) {
       const leads = await fetchCrmLeads(a.S, key, Object.assign({}, options, { sourceFile: a.file }));
       const r = leads && leads.length ? await ingestLeads(leads, a.S, Object.assign({}, options, { sourceFile: a.file, apiSources: files }))
         : { received: 0, saved: 0, new_leads: 0, updated: 0, message: "No leads returned from CRM." };
-      if (leads && leads.info) Object.assign(r, { fetch: leads.info }); if (leads && leads.info && leads.info.partial) sum.partial = true;
+      if (leads && leads.info) Object.assign(r, { fetch: leads.info }); if (leads && leads.info && leads.info.partial) { sum.partial = true; if (leads.info.next_skip) nextSkip = nextSkip ? Math.min(nextSkip, leads.info.next_skip) : leads.info.next_skip; }
       Object.keys(sum).forEach((k) => { sum[k] += Number(r[k]) || 0; });
       accounts.push(Object.assign({ label: a.label }, r)); ok++;
     } catch (e) {
@@ -523,7 +523,8 @@ async function syncCrm(S, options = {}) {
   if (!withKey && accs.some((a) => a.paused)) return { skipped: "Syncing is paused for every TeleCRM workspace (Settings › Data connections)." };
   if (!withKey) return { skipped: "No CRM API key set for this workspace (Settings › Workspace › Tokens)." };
   const failed = accounts.filter((x) => x.error);
-  const res = Object.assign({ done: ok > 0 }, sum, { accounts });
+  if (sum.partial) sum.partial = true;
+  const res = Object.assign({ done: ok > 0 }, sum, { accounts }, nextSkip ? { next_skip: nextSkip } : {});
   if (!ok) res.error = failed.map((x) => (accs.length > 1 ? x.label + ": " : "") + x.error).join(" · ");
   else if (failed.length) res.warning = "Not synced: " + failed.map((x) => x.label + " (" + x.error + ")").join(" · ");
   if (accs.length === 1 && ok && !sum.received) res.message = "No leads returned from CRM.";
