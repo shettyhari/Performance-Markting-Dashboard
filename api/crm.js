@@ -62,7 +62,7 @@ module.exports = D.logged("crm", async function handler(req, res) {
       }
       if (op === "check") {   // looks only: saves no leads
         if (me.role !== "admin") return send(res, 403, { error: "Only workspace admins can do this." });
-        return send(res, 200, await checkCrm(S, req.query.id));
+        return send(res, 200, await checkCrm(S, req.query.id, { from: req.query.from, to: req.query.to }));
       }
       if (!anyKey) return send(res, 400, { error: "No CRM API key set: an admin adds it in Settings › Workspace › Tokens or Settings › Data connections." });
       if (me.role !== "admin" && me.role !== "editor") return send(res, 403, { error: "Only admins and editors can do this." });

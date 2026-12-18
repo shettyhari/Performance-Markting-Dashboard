@@ -5063,8 +5063,11 @@ function crmCheckText(r){
   var t = "Nothing was saved. ", first = r.statuses.slice(0, 8).map(function(x){ return x.status + " " + fInt(x.n); }).join(", ");
   if (!r.checked) return t + "The token works, but this workspace has no leads created " + r.from + " to " + r.to + ".";
   t += "Checked " + fInt(r.checked) + (r.total ? " of " + fInt(r.total) : "") + " leads created " + r.from + " to " + r.to + ". Statuses: " + first + (r.statuses.length > 8 ? " and " + (r.statuses.length - 8) + " more" : "") + ". Qualified: " + fInt(r.qualified) + ". With calls: " + fInt(r.with_calls) + ".";
+  t += " With a campaign name: " + fInt(r.with_campaign) + " (" + fInt(r.campaign_in_meta) + " of them match a campaign in your Meta data).";
   if (r.same_id) t += " " + fInt(r.same_id) + " have the same lead id as a lead already in Qlarity.";
   if (r.same_lead) t += " " + fInt(r.same_lead) + " are people already in Qlarity under another lead id: syncing now would bring them in a second time.";
+  var o = r.old || {};
+  t += o.unknown ? " Couldn't check whether the main workspace's leads are all there." : o.checked ? " The other way round: of " + fInt(o.checked) + " leads sampled from the main workspace, " + fInt(o.found) + " are there too" + (o.not_sent ? " (" + fInt(o.not_sent_found) + " of the " + fInt(o.not_sent) + " not marked as sent on)" : "") + "." : "";
   return t;
 }
 function crmExtraGroup(S, C, admin, syncNow){
@@ -5074,6 +5077,13 @@ function crmExtraGroup(S, C, admin, syncNow){
   var mainName = el("input", {type: "text", value: S.crmPrimaryLabel || "", placeholder: "e.g. TeleCRM – North brands", maxlength: "40", disabled: admin ? null : true, "aria-label": "Name of the main TeleCRM workspace"});
   mainName.addEventListener("change", function(){ S.crmPrimaryLabel = mainName.value.trim(); provSave(); toast("Name saved"); render(); });
   g.appendChild(el("label", {cls: "field rep-field", style: "max-width:360px;margin:10px 0 4px"}, el("span", {cls: "small", text: "Name of the TeleCRM workspace above (shown on its leads)"}), mainName));
+  if (crmExtras(S).length) g.appendChild(el("div", {cls: "row-add", style: "margin:4px 0 10px"},
+    el("span", {cls: "pill " + (S.crmMainPaused ? "warn" : "good"), text: crmMainLabel(S) + (S.crmMainPaused ? ": paused" : ": syncing")}),
+    admin ? el("button", {cls: "btn ghost", type: "button", onclick: function(){
+      if (!S.crmMainPaused && !confirm("Pause “" + crmMainLabel(S) + "”? No new leads or status changes come in from it. Its token and the leads already here stay, and you can resume at any time.")) return;
+      if (S.crmMainPaused) delete S.crmMainPaused; else S.crmMainPaused = true;
+      C.status = null; provSave(); toast(S.crmMainPaused ? "Paused" : "Syncing again from the next run"); render();
+    }}, S.crmMainPaused ? "Resume syncing" : "Pause syncing") : null));
 
   var list = crmExtras(S);
   var saveKey = function(x, val){

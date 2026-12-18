@@ -304,15 +304,18 @@ test("TeleCRM: a date range asks for created_on in Unix ms and pages to total_co
 });
 
 test("checkCrm(): looks at a new TeleCRM workspace without saving anything; a paused workspace is never synced", async () => {
-  const origFetch = global.fetch, db = fakeDb([]), writes = [], asked = [];
+  const origFetch = global.fetch, db = fakeDb([]), writes = [], asked = []; let phoneSearch = true;
   const day = new Date(Date.now() - 10 * 864e5).toISOString().slice(0, 10) + " 10:00:00";
-  const mk = (i, status) => ({ id: "W-" + i, fields: { status, created_on: day, phone: "98765432" + (10 + i), calls_count: i } });
+  const mk = (i, status) => ({ id: "W-" + i, fields: { status, created_on: day, phone: "98765432" + (10 + i), calls_count: i, facebook_campaign_name: ["", "In Meta", "Elsewhere"][i] } });
   global.fetch = async (url, opts) => {
     const s = decodeURIComponent(String(url));
     if (s.indexOf("/rest/v1/rpc/get_org_secret") >= 0) return db.jsonResp("TOKEN");
-    if (s.indexOf("telecrm.in") >= 0) { const ent = (s.match(/enterprise\/([^/]+)\/lead/) || [])[1]; asked.push(ent); return db.jsonResp(ent === "ENT-2" ? { data: [mk(0, "Fresh"), mk(1, "Lost"), mk(2, "Details Shared")], total_count: 3 } : { data: [], total_count: 0 }); }
+    if (s.indexOf("telecrm.in") >= 0) { const ent = (s.match(/enterprise\/([^/]+)\/lead/) || [])[1]; asked.push(ent); const ph = (JSON.parse(opts.body).fields || {}).phone; if (ph) return db.jsonResp({ data: phoneSearch ? [10, 11, 12].filter((i) => ph.indexOf("9198765432" + i) >= 0).map((i) => mk(i - 10, "Lost")) : [], total_count: 0 });
+      return db.jsonResp(ent === "ENT-2" ? { data: [mk(0, "Fresh"), mk(1, "Lost"), mk(2, "Details Shared")], total_count: 3 } : { data: [], total_count: 0 }); }
     if (s.indexOf("/rest/v1/rpc/lead_keys") >= 0) return db.jsonResp(JSON.parse(opts.body).vals.map((v) => "h" + v));
-    if (opts && opts.method && opts.method !== "GET") writes.push(s);
+    if (opts && opts.method && opts.method !== "GET" && opts.method !== "HEAD") writes.push(s);
+    if (s.indexOf("crm_leads?select=phone,sent") >= 0) return opts && opts.method === "HEAD" ? db.jsonResp([], "0-0/1") : db.jsonResp([{ phone: s.indexOf("is.null") > 0 && s.indexOf("data_sent=is.null") > 0 ? "9000000000" : "+919876543212" }]);
+    if (s.indexOf("meta_ad_rows?select=campaign&campaign=eq.") >= 0) return db.jsonResp(s.indexOf("In Meta") >= 0 ? [{ campaign: "In Meta" }] : []);
     if (s.indexOf("select=phone_key") >= 0) return db.jsonResp([{ phone_key: "hp:9876543211" }]);
     if (s.indexOf("select=lead_id&lead_id=in") >= 0) return db.jsonResp([{ lead_id: "W-2" }]);
     return db.fn(url, opts);
@@ -324,9 +327,16 @@ test("checkCrm(): looks at a new TeleCRM workspace without saving anything; a pa
       assert.deepStrictEqual([r.checked, r.total, r.with_calls, r.qualified, r.same_id, r.same_lead], [3, 3, 2, 1, 1, 1]);
       assert.deepStrictEqual(r.statuses.map((x) => x.status).sort(), ["Details Shared", "Fresh", "Lost"]);
       assert.deepStrictEqual(writes, [], "nothing written");
+      assert.deepStrictEqual([r.with_campaign, r.campaign_in_meta], [2, 1]);
+      assert.deepStrictEqual(r.old, { checked: 2, found: 1, not_sent: 1, not_sent_found: 0 }, "one of the old leads isn't in the new workspace");
+      phoneSearch = false;
+      assert.strictEqual((await CRMLib.checkCrm(S, "2")).old.unknown, true, "a phone search that doesn't work is unknown, not 0");
       asked.length = 0;
       await CRMLib.syncCrm(S, {});
       assert.ok(asked.length && asked.every((e) => e === "ENT-1"), "only the main workspace is synced");
+      asked.length = 0;
+      const p = await CRMLib.syncCrm(Object.assign({}, S, { crmMainPaused: true }), {});
+      assert.ok(/paused/.test(p.skipped) && !asked.length, "nothing syncs while both are paused");
       await assert.rejects(CRMLib.checkCrm(S, "9"), /isn't saved/);
     });
   } finally { global.fetch = origFetch; }
