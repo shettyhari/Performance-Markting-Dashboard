@@ -303,6 +303,35 @@ test("TeleCRM: a date range asks for created_on in Unix ms and pages to total_co
   } finally { global.fetch = origFetch; }
 });
 
+test("checkCrm(): looks at a new TeleCRM workspace without saving anything; a paused workspace is never synced", async () => {
+  const origFetch = global.fetch, db = fakeDb([]), writes = [], asked = [];
+  const day = new Date(Date.now() - 10 * 864e5).toISOString().slice(0, 10) + " 10:00:00";
+  const mk = (i, status) => ({ id: "W-" + i, fields: { status, created_on: day, phone: "98765432" + (10 + i), calls_count: i } });
+  global.fetch = async (url, opts) => {
+    const s = decodeURIComponent(String(url));
+    if (s.indexOf("/rest/v1/rpc/get_org_secret") >= 0) return db.jsonResp("TOKEN");
+    if (s.indexOf("telecrm.in") >= 0) { const ent = (s.match(/enterprise\/([^/]+)\/lead/) || [])[1]; asked.push(ent); return db.jsonResp(ent === "ENT-2" ? { data: [mk(0, "Fresh"), mk(1, "Lost"), mk(2, "Details Shared")], total_count: 3 } : { data: [], total_count: 0 }); }
+    if (s.indexOf("/rest/v1/rpc/lead_keys") >= 0) return db.jsonResp(JSON.parse(opts.body).vals.map((v) => "h" + v));
+    if (opts && opts.method && opts.method !== "GET") writes.push(s);
+    if (s.indexOf("select=phone_key") >= 0) return db.jsonResp([{ phone_key: "hp:9876543211" }]);
+    if (s.indexOf("select=lead_id&lead_id=in") >= 0) return db.jsonResp([{ lead_id: "W-2" }]);
+    return db.fn(url, opts);
+  };
+  try {
+    await DB.withOrg(Object.assign({}, ORG, { id: "00000000-0000-4000-8000-0000000000ad" }), async () => {
+      const S = { crmProvider: "TeleCRM", crmEnterpriseId: "ENT-1", qlPos: ["details shared"], qlNeg: ["lost"], crmExtra: [{ id: "2", label: "Sales", enterpriseId: "ENT-2", file: "CRM API · Sales", paused: true }] };
+      const r = await CRMLib.checkCrm(S, "2");
+      assert.deepStrictEqual([r.checked, r.total, r.with_calls, r.qualified, r.same_id, r.same_lead], [3, 3, 2, 1, 1, 1]);
+      assert.deepStrictEqual(r.statuses.map((x) => x.status).sort(), ["Details Shared", "Fresh", "Lost"]);
+      assert.deepStrictEqual(writes, [], "nothing written");
+      asked.length = 0;
+      await CRMLib.syncCrm(S, {});
+      assert.ok(asked.length && asked.every((e) => e === "ENT-1"), "only the main workspace is synced");
+      await assert.rejects(CRMLib.checkCrm(S, "9"), /isn't saved/);
+    });
+  } finally { global.fetch = origFetch; }
+});
+
 /* ---------- website (landing page) leads ---------- */
 const fs = require("fs"), path = require("path"), vm = require("vm");
 /* pull named top-level functions / vars out of app.html's inline script, to test them without a browser */

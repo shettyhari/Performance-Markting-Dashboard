@@ -235,7 +235,7 @@ const ddmmyyyy = (ms) => { const d = new Date(ms + D.tzMs()); return pad(d.getUT
 const leadCreated = (item) => { const f = flat(item); for (const a of ALIAS.created) if (a in f && !blank(f[a][1])) return istStamp(f[a][1]); return null; };
 /* leads created in [fromMs, toMs); TeleCRM's created_on filter takes a Unix timestamp or its own date format, so the first page is
    checked: if TeleCRM read the bounds differently, it is asked again with DD/MM/YYYY HH:mm:ss; leads outside the range are dropped */
-async function teleCreated(entId, key, fromMs, toMs, t0) {
+async function teleCreated(entId, key, fromMs, toMs, t0, cap = TELE_MAX) {
   const fromDay = fmt(fromMs + D.tzMs()), toDay = fmt(toMs - 1 + D.tzMs());
   const inside = (it) => { const c = leadCreated(it); return !c || (c >= fromDay && c <= toDay); };
   let r = null;
@@ -244,7 +244,7 @@ async function teleCreated(entId, key, fromMs, toMs, t0) {
     const first = await telePage(entId, key, body, 0);
     const out = first.list.filter((it) => !inside(it)).length;
     if (first.list.length && out > first.list.length / 4) continue;   // bounds not understood in this format
-    r = first.list.length < 100 || (first.total !== null && first.total <= 100) ? { list: first.list, total: first.total, partial: false } : await teleAll(entId, key, body, t0, TELE_MAX);
+    r = first.list.length < 100 || (first.total !== null && first.total <= 100) ? { list: first.list, total: first.total, partial: false } : await teleAll(entId, key, body, t0, cap);
     break;
   }
   if (!r) throw new Error("TeleCRM didn't apply the created-date filter, so the date range can't be synced. Nothing was changed.");
@@ -401,15 +401,47 @@ function crmAccounts(S) {
     let file = clean(x.file);
     if (file.indexOf("CRM API · ") !== 0 || seen.has(file)) file = "CRM API · TeleCRM " + x.id;
     seen.add(file);
-    return { id: x.id, label, file, secret: "crm_api_key_" + x.id, S: Object.assign({}, S, { crmEnterpriseId: clean(x.enterpriseId), crmEndpointUrl: "" }) };
+    return { id: x.id, label, file, secret: "crm_api_key_" + x.id, paused: x.paused === true, S: Object.assign({}, S, { crmEnterpriseId: clean(x.enterpriseId), crmEndpointUrl: "" }) };
   });
   return [main].concat(extra);
 }
 /* which accounts have a key (status page; never returns the key itself) */
 async function crmAccountStatus(S) {
   const out = [];
-  for (const a of crmAccounts(S)) { const k = await D.orgSecret(a.secret); out.push({ id: a.id, label: a.label, file: a.file, enterpriseId: a.S.crmEnterpriseId || "", configured: !!k, last4: k ? String(k).slice(-4) : "" }); }
+  for (const a of crmAccounts(S)) { const k = await D.orgSecret(a.secret); out.push({ id: a.id, label: a.label, file: a.file, enterpriseId: a.S.crmEnterpriseId || "", paused: !!a.paused, configured: !!k, last4: k ? String(k).slice(-4) : "" }); }
   return out;
+}
+
+/* Look at one extra TeleCRM workspace WITHOUT saving any lead: up to 300 of the newest leads created 3–33 days ago (old
+   enough to have been worked), their statuses, calls, and how many are already in Qlarity. Counts and status names only. */
+async function checkCrm(S, id) {
+  const a = crmAccounts(S).find((x) => x.id && x.id === String(id || ""));
+  if (!a) throw new Error("That TeleCRM workspace isn't saved yet. Try again in a moment.");
+  const key = clean(await D.orgSecret(a.secret)).replace(/^Bearer\s+/i, "");
+  if (!key) throw new Error("No token saved for this TeleCRM workspace.");
+  if (!a.S.crmEnterpriseId) throw new Error("Enter this workspace's Enterprise ID first.");
+  const to = dayMs(fmt(Date.now() + D.tzMs())) - 2 * 864e5, from = to - 30 * 864e5;
+  const r = await teleCreated(a.S.crmEnterpriseId, key, from, to, Date.now(), 300);
+  const names = {}, ids = [], fb = [], phones = [], alias = (f) => [nk(((S.cols && S.cols.crm) || {})[f])].filter(Boolean).concat(ALIAS[f]);
+  let calls = 0, ql = 0;
+  r.list.forEach((it) => {
+    const f = flat(it), pick = (n) => { for (const k of alias(n)) if (k in f && !blank(f[k][1])) return clean(f[k][1]); return ""; };
+    const st = pick("status") || "(no status)"; names[st] = (names[st] || 0) + 1; if (classify(st, S)) ql++;
+    if (f.callscount && Number(f.callscount[1]) > 0) calls++;
+    ids.push(pick("id")); fb.push(normFbLead(pick("fbLead"))); phones.push(normPhone(pick("phone")));
+  });
+  const keyOf = {}, ph = Array.from(new Set(phones.filter(Boolean)));
+  if (ph.length) { const h = await sbFetch("rpc/lead_keys", { method: "POST", body: JSON.stringify({ vals: ph.map((p) => "p:" + p) }) }); (h || []).forEach((x, i) => { keyOf[ph[i]] = x; }); }
+  const found = async (col, vals) => {
+    const out = new Set(), u = Array.from(new Set(vals.filter(Boolean)));
+    for (let i = 0; i < u.length; i += 50) (await sbFetch("crm_leads?select=" + col + "&" + col + "=in.(" + encodeURIComponent(u.slice(i, i + 50).map(q).join(",")) + ")&limit=1000") || []).forEach((x) => out.add(x[col]));
+    return out;
+  };
+  const hId = await found("lead_id", ids), hFb = await found("fb_lead_id", fb), hPh = await found("phone_key", phones.map((p) => keyOf[p]));
+  let sameId = 0, sameLead = 0;
+  ids.forEach((x, i) => { if (hId.has(x)) sameId++; else if ((fb[i] && hFb.has(fb[i])) || (phones[i] && hPh.has(keyOf[phones[i]]))) sameLead++; });
+  return { checked: r.list.length, total: r.total, from: fmt(from + D.tzMs()).slice(0, 10), to: fmt(to - 1 + D.tzMs()).slice(0, 10), with_calls: calls, qualified: ql, same_id: sameId, same_lead: sameLead,
+    statuses: Object.keys(names).sort((x, y) => names[y] - names[x]).slice(0, 25).map((s) => ({ status: s, n: names[s] })) };
 }
 
 /* Run full direct CRM sync: every account with a key, one after the other; one failing account doesn't stop the others */
@@ -418,6 +450,7 @@ async function syncCrm(S, options = {}) {
   const sum = { received: 0, saved: 0, new_leads: 0, updated: 0, without_lead_id: 0, id_clashes: 0 };
   const accounts = []; let withKey = 0, ok = 0;
   for (const a of accs) {
+    if (a.paused) { accounts.push({ label: a.label, skipped: "not syncing yet (check it, then start syncing)" }); continue; }
     const key = await D.orgSecret(a.secret);
     if (!key) { if (a.id) accounts.push({ label: a.label, skipped: "No API key saved for this TeleCRM workspace." }); continue; }
     withKey++;
@@ -685,6 +718,7 @@ module.exports = {
   ingestLeads,
   ingestCalls,
   syncCrm,
+  checkCrm,
   crmAccounts,
   crmAccountStatus,
   PRIMARY_FILE,

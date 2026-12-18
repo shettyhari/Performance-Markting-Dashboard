@@ -4173,7 +4173,7 @@ function provApi(pk, op, params){
     .then(function(res){ return res.text().then(function(t){ var b; try { b = JSON.parse(t); } catch (e) { b = null; }
       if (!b) throw new Error(res.status === 404 ? "NOAPI" : "Unexpected answer (" + res.status + ")"); if (!res.ok) throw new Error(b.error || ("Error " + res.status)); return b; }); });
 }
-function provSave(){ storeSettings(true); if (sb.cfg && sb.status === "ready" && sbCanWrite()) dbPushSettings().catch(function(e){ toast("Not shared with the team: " + (e.message || e)); }); }
+function provSave(){ storeSettings(true); if (sb.cfg && sb.status === "ready" && sbCanWrite()) return dbPushSettings().catch(function(e){ toast("Not shared with the team: " + (e.message || e)); }); }
 function provAccounts(pk){ var S = state.settings, v = S[PROV[pk].key]; return Array.isArray(v) ? v : []; }
 function wzRange(k){
   var t = todayDay();
@@ -5059,6 +5059,14 @@ function crmSyncText(d, S){
     (acc.some(function(a){ return a.id_clash_examples; }) ? " (e.g. " + [].concat.apply([], acc.map(function(a){ return a.id_clash_examples || []; })).slice(0, 3).join(", ") + ")" : "") + ".";
   return t;
 }
+function crmCheckText(r){
+  var t = "Nothing was saved. ", first = r.statuses.slice(0, 8).map(function(x){ return x.status + " " + fInt(x.n); }).join(", ");
+  if (!r.checked) return t + "The token works, but this workspace has no leads created " + r.from + " to " + r.to + ".";
+  t += "Checked " + fInt(r.checked) + (r.total ? " of " + fInt(r.total) : "") + " leads created " + r.from + " to " + r.to + ". Statuses: " + first + (r.statuses.length > 8 ? " and " + (r.statuses.length - 8) + " more" : "") + ". Qualified: " + fInt(r.qualified) + ". With calls: " + fInt(r.with_calls) + ".";
+  if (r.same_id) t += " " + fInt(r.same_id) + " have the same lead id as a lead already in Qlarity.";
+  if (r.same_lead) t += " " + fInt(r.same_lead) + " are people already in Qlarity under another lead id: syncing now would bring them in a second time.";
+  return t;
+}
 function crmExtraGroup(S, C, admin, syncNow){
   var accs = (C.status && C.status.accounts) || [], stOf = function(id){ return accs.filter(function(a){ return a.id === id; })[0] || {}; };
   var g = el("div", {cls: "group"}, el("h3", {text: "TeleCRM workspaces"}),
@@ -5071,21 +5079,32 @@ function crmExtraGroup(S, C, admin, syncNow){
   var saveKey = function(x, val){
     return sb.client.rpc("set_org_secret", {p_key: "crm_api_key_" + x.id, p_value: val}).then(function(r){ if (r && r.error) throw r.error; });
   };
+  var check = function(x){
+    var K = C.chk || (C.chk = {}); K[x.id] = {busy: true}; render();
+    provApi("crm", "check", {id: x.id}).then(function(r){ K[x.id] = {text: crmCheckText(r), warn: !!r.same_lead}; }).catch(function(e){ K[x.id] = {err: true, text: "Check failed: " + e.message}; }).then(render);
+  };
   list.forEach(function(x){
-    var st = stOf(x.id), ent = el("input", {type: "text", value: x.enterpriseId || "", placeholder: "Enterprise ID", disabled: admin ? null : true, "aria-label": "Enterprise ID for " + x.label});
+    var st = stOf(x.id), ck = (C.chk || {})[x.id], ent = el("input", {type: "text", value: x.enterpriseId || "", placeholder: "Enterprise ID", disabled: admin ? null : true, "aria-label": "Enterprise ID for " + x.label});
     ent.addEventListener("change", function(){ x.enterpriseId = ent.value.trim(); provSave(); toast("Enterprise ID saved"); });
     var key = el("input", {type: "password", autocomplete: "off", placeholder: st.configured ? "Key is set · paste a new key to replace" : "Paste this workspace's Sync API token", disabled: admin ? null : true, "aria-label": "TeleCRM token for " + x.label});
     var saveB = el("button", {cls: "btn ghost", type: "button", disabled: admin ? null : true, onclick: function(){
       var v = key.value.trim(); if (!v){ toast("Paste the token first"); return; }
-      saveKey(x, v).then(function(){ key.value = ""; C.status = null; toast("Token saved · syncing…"); syncNow(); }).catch(function(e){ toast("Not saved: " + (e.message || e)); });
-    }}, "Save & sync");
+      saveKey(x, v).then(function(){ key.value = ""; C.status = null; toast(x.paused ? "Token saved" : "Token saved · syncing…"); if (x.paused) check(x); else syncNow(); }).catch(function(e){ toast("Not saved: " + (e.message || e)); });
+    }}, x.paused ? "Save & check" : "Save & sync");
     var rm = el("button", {cls: "linkbtn", type: "button", disabled: admin ? null : true, onclick: function(){
       if (!confirm("Stop syncing “" + x.label + "”? Its token is deleted. Leads already synced from it stay in the dashboard.")) return;
       saveKey(x, "").catch(function(){}).then(function(){ S.crmExtra = (S.crmExtra || []).filter(function(e){ return e.id !== x.id; }); provSave(); C.status = null; toast("“" + x.label + "” removed"); render(); });
     }}, "Remove");
     g.appendChild(el("div", {cls: "crm-extra"},
       el("div", {cls: "crm-extra-h"}, el("b", {text: x.label}), el("span", {cls: "pill " + (st.configured ? "good" : "warn"), text: st.configured ? "Token ••••" + st.last4 : "No token yet"}), rm),
-      el("div", {cls: "crm-extra-f"}, ent, key, saveB)));
+      el("div", {cls: "crm-extra-f"}, ent, key, saveB),
+      x.paused ? el("div", {cls: "row-add", style: "margin-top:8px"}, el("span", {cls: "pill warn", text: "Not syncing yet"}),
+        admin ? el("button", {cls: "btn ghost", type: "button", disabled: ck && ck.busy ? true : null, onclick: function(){ check(x); }}, ck && ck.busy ? "Checking…" : "Check (saves nothing)") : null,
+        admin ? el("button", {cls: "linkbtn", type: "button", onclick: function(){
+          if (!confirm("Start bringing leads from “" + x.label + "” into Qlarity? If the same people are already here from another TeleCRM workspace, they arrive a second time.")) return;
+          delete x.paused; S.crmAutoSync = true; C.status = null; Promise.resolve(provSave()).then(function(){ syncNow(); });
+        }}, "Start syncing") : null) : null,
+      ck && ck.text ? el("div", {cls: "msg " + (ck.err ? "err" : ck.warn ? "warn" : "ok"), text: ck.text}) : null));
   });
 
   if (admin){
@@ -5098,13 +5117,14 @@ function crmExtraGroup(S, C, admin, syncNow){
       var names = [crmMainLabel(S).toLowerCase()].concat(crmExtras(S).map(function(e){ return e.label.toLowerCase(); }));
       if (names.indexOf(label.toLowerCase()) >= 0){ toast("Another TeleCRM workspace already has that name"); return; }
       var used = {}; (S.crmExtra || []).forEach(function(e){ used[e.id] = 1; }); var n = 2; while (used[String(n)]) n++;
-      var x = {id: String(n), label: label.slice(0, 40), enterpriseId: en.value.trim(), file: "CRM API · " + label.slice(0, 40)};
+      if (!en.value.trim()){ toast("Enter its Enterprise ID"); return; }
+      var x = {id: String(n), label: label.slice(0, 40), enterpriseId: en.value.trim(), paused: true, file: "CRM API · " + label.slice(0, 40)};
       add.disabled = true;
       saveKey(x, tok).then(function(){
-        S.crmExtra = (S.crmExtra || []).concat([x]); S.crmAutoSync = true; provSave(); C.status = null;
-        toast("“" + x.label + "” added · syncing…"); syncNow();
+        S.crmExtra = (S.crmExtra || []).concat([x]); C.status = null;
+        toast("“" + x.label + "” added · checking…"); return Promise.resolve(provSave()).then(function(){ check(x); });
       }).catch(function(e){ add.disabled = false; toast("Not added: " + (e.message || e)); });
-    }}, "Add TeleCRM workspace");
+    }}, "Add & check");
     g.appendChild(el("div", {cls: "crm-extra crm-extra-add"}, el("div", {cls: "crm-extra-h"}, el("b", {text: "Add another TeleCRM workspace"})), el("div", {cls: "crm-extra-f"}, nm, en, tk, add)));
   } else if (!list.length) g.appendChild(el("div", {cls: "small", text: "Only workspace admins can add TeleCRM workspaces."}));
   return g;

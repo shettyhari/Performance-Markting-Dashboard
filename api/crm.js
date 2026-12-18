@@ -4,7 +4,7 @@
 //   POST /api/crm?op=push  (or header x-push-key) (webhook / n8n push: [ {lead}, ... ] or { "leads": [...] })
 //   POST /api/crm?op=cron&org=<id>                (workspace cron schedule from ec2/fanout.sh)
 const D = require("./_db");
-const { syncCrm, isDueToSync, ingestLeads, ingestCalls, crmAccountStatus } = require("./_crmlib");
+const { syncCrm, checkCrm, isDueToSync, ingestLeads, ingestCalls, crmAccountStatus } = require("./_crmlib");
 const send = D.send;
 const MAX_LEADS = 5000;
 
@@ -59,6 +59,10 @@ module.exports = D.logged("crm", async function handler(req, res) {
           range: S.crmAutoRange || "7",
           role: me.role
         });
+      }
+      if (op === "check") {   // looks only: saves no leads
+        if (me.role !== "admin") return send(res, 403, { error: "Only workspace admins can do this." });
+        return send(res, 200, await checkCrm(S, req.query.id));
       }
       if (!anyKey) return send(res, 400, { error: "No CRM API key set: an admin adds it in Settings › Workspace › Tokens or Settings › Data connections." });
       if (me.role !== "admin" && me.role !== "editor") return send(res, 403, { error: "Only admins and editors can do this." });
