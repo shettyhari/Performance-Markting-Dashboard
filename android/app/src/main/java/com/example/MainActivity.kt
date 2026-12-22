@@ -321,6 +321,7 @@ private fun QlarityShell(
                                 onPickWorkspace = liveVm::pickWorkspace,
                                 onChangeWorkspace = liveVm::changeWorkspace,
                                 onSelectRange = liveVm::selectRange,
+                                onSelectCustomRange = liveVm::selectCustomRange,
                                 onSelectBrand = liveVm::selectBrand,
                                 onRefresh = liveVm::refresh,
                                 onSignOut = liveVm::signOut
@@ -330,8 +331,12 @@ private fun QlarityShell(
                             OverviewScreen(
                                 uiState = uiState,
                                 snapshot = snap,
+                                liveState = liveState,
                                 liveDashboard = liveState.data,
                                 onSelectBrand = vm::selectBrand,
+                                onSelectLiveRange = liveVm::selectRange,
+                                onSelectLiveCustomRange = liveVm::selectCustomRange,
+                                onSelectLiveBrand = liveVm::selectBrand,
                                 onOpenAskQlarity = { showAskSheet = true },
                                 onOpenAlerts = {
                                     navController.navigate(SuiteRoute(tab = SuiteTab.ALERTS.name)) {

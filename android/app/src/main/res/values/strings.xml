@@ -50,6 +50,14 @@
     <string name="cd_send">Send message</string>
     <string name="cd_add">Add item</string>
     <string name="cd_delete">Delete</string>
+    <string name="filter_date_range">Date range</string>
+    <string name="filter_brand">Brand</string>
+    <string name="filter_all_brands">All brands</string>
+    <string name="date_range_picker_title">Select date range</string>
+    <string name="date_range_limit_hint">Up to 92 days (workspace time zone)</string>
+    <string name="date_range_apply">Apply</string>
+    <string name="date_range_cancel">Cancel</string>
+    <string name="cd_select_date_range">Select date range</string>
     <string name="cd_filter">Filter</string>
     <string name="cd_theme_toggle">Toggle dark theme</string>
 </resources>

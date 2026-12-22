@@ -42,12 +42,16 @@ import com.example.R
 import com.example.data.remote.LiveDashboard
 import com.example.domain.AnalyticsSnapshot
 import com.example.domain.QlarityFormat
+import androidx.compose.material3.LinearProgressIndicator
+import com.example.ui.LiveRange
+import com.example.ui.LiveUiState
 import com.example.ui.QlarityUiState
-import com.example.ui.components.BrandFilterRow
+import com.example.ui.components.BrandDropdown
 import com.example.ui.components.GroupedBarChart
 import com.example.ui.components.HorizontalBarRow
 import com.example.ui.components.KpiTile
 import com.example.ui.components.LegendDot
+import com.example.ui.components.LiveFilterControls
 import com.example.ui.components.QlarityCard
 import com.example.ui.components.RevenueVsSpendChart
 import com.example.ui.components.SectionHeader
@@ -63,8 +67,12 @@ import com.example.ui.theme.QlarityThemeExtras
 fun OverviewScreen(
     uiState: QlarityUiState,
     snapshot: AnalyticsSnapshot,
+    liveState: LiveUiState,
     liveDashboard: LiveDashboard?,
     onSelectBrand: (String?) -> Unit,
+    onSelectLiveRange: (LiveRange) -> Unit,
+    onSelectLiveCustomRange: (String, String) -> Unit,
+    onSelectLiveBrand: (String?) -> Unit,
     onOpenAskQlarity: () -> Unit,
     onOpenAlerts: () -> Unit,
     onGoLive: () -> Unit,
@@ -87,6 +95,13 @@ fun OverviewScreen(
             val spendSpark = liveDashboard.trend.map { it.spend.toFloat() }.takeIf { it.size >= 2 }
             val leadsSpark = liveDashboard.trend.map { it.metaLeads.toFloat() }.takeIf { it.size >= 2 }
 
+            val cplSpark = liveDashboard.trend.filter { it.metaLeads > 0.0 }.map { (it.spend / it.metaLeads).toFloat() }.takeIf { it.size >= 2 }
+            val brandOptions = if (liveDashboard.listedBrands.isNotEmpty()) {
+                liveDashboard.listedBrands
+            } else {
+                liveDashboard.brands.map { it.brand }.filter { it.isNotBlank() }
+            }
+
             item {
                 HeroBanner(
                     badgeText = stringResource(R.string.live_badge),
@@ -97,6 +112,25 @@ fun OverviewScreen(
                     onOpenAskQlarity = onOpenAskQlarity,
                     onSecondaryClick = onOpenAlerts
                 )
+            }
+
+            item {
+                LiveFilterControls(
+                    selectedRange = liveState.range,
+                    customFrom = liveState.customFrom,
+                    customTo = liveState.customTo,
+                    activeFrom = liveDashboard.from,
+                    activeTo = liveDashboard.to,
+                    brands = brandOptions,
+                    selectedBrand = liveState.brand,
+                    onSelectRange = onSelectLiveRange,
+                    onSelectCustomRange = onSelectLiveCustomRange,
+                    onSelectBrand = onSelectLiveBrand
+                )
+            }
+
+            if (liveState.busy) {
+                item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
             }
 
             item {
@@ -146,7 +180,11 @@ fun OverviewScreen(
                             label = "CPL",
                             value = QlarityFormat.currencyExact(t.cpl, sym),
                             subtitle = "Spend ÷ Meta leads",
-                            modifier = Modifier.weight(1f)
+                            sparkValues = cplSpark,
+                            sparkColor = sem.amberText,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("overview_kpi_cpl")
                         )
                         KpiTile(
                             label = "CPQL",
@@ -378,10 +416,11 @@ fun OverviewScreen(
 
             if (uiState.brands.isNotEmpty()) {
                 item {
-                    BrandFilterRow(
+                    BrandDropdown(
                         brands = uiState.brands.map { it.name },
                         selectedBrand = uiState.selectedBrand,
-                        onSelect = onSelectBrand
+                        onSelect = onSelectBrand,
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             }

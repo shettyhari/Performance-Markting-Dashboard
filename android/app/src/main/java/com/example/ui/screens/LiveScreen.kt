@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -25,8 +24,6 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -61,11 +58,13 @@ import com.example.data.remote.LiveWorkspace
 import com.example.ui.LivePhase
 import com.example.ui.LiveRange
 import com.example.ui.LiveUiState
-import com.example.ui.components.BrandFilterRow
 import com.example.ui.components.KpiTile
+import com.example.ui.components.LiveFilterControls
 import com.example.ui.components.QlarityCard
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.SparklineChart
+import com.example.ui.theme.AmberDark
+import com.example.ui.theme.MetaBlue
 import com.example.ui.theme.QlarityThemeExtras
 import java.text.NumberFormat
 import java.time.Duration
@@ -84,6 +83,7 @@ fun LiveScreen(
     onPickWorkspace: (LiveWorkspace) -> Unit,
     onChangeWorkspace: () -> Unit,
     onSelectRange: (LiveRange) -> Unit,
+    onSelectCustomRange: (String, String) -> Unit,
     onSelectBrand: (String?) -> Unit,
     onRefresh: () -> Unit,
     onSignOut: () -> Unit
@@ -91,7 +91,7 @@ fun LiveScreen(
     when (state.phase) {
         LivePhase.SIGNED_OUT -> SignInPanel(state, onSignIn)
         LivePhase.PICK_WORKSPACE -> WorkspacePicker(state, onPickWorkspace, onSignOut)
-        LivePhase.READY -> LiveDashboardView(state, onChangeWorkspace, onSelectRange, onSelectBrand, onRefresh, onSignOut)
+        LivePhase.READY -> LiveDashboardView(state, onChangeWorkspace, onSelectRange, onSelectCustomRange, onSelectBrand, onRefresh, onSignOut)
     }
 }
 
@@ -182,6 +182,7 @@ private fun LiveDashboardView(
     state: LiveUiState,
     onChangeWorkspace: () -> Unit,
     onSelectRange: (LiveRange) -> Unit,
+    onSelectCustomRange: (String, String) -> Unit,
     onSelectBrand: (String?) -> Unit,
     onRefresh: () -> Unit,
     onSignOut: () -> Unit
@@ -215,20 +216,26 @@ private fun LiveDashboardView(
             }
         }
         item {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(LiveRange.entries) { r ->
-                    FilterChip(
-                        selected = state.range == r, onClick = { onSelectRange(r) }, label = { Text(r.label) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primary,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-                        ),
-                        modifier = Modifier.testTag("live_range_${r.name}")
-                    )
+            val brandOptions = remember(d?.listedBrands, d?.brands) {
+                when {
+                    d == null -> emptyList()
+                    d.listedBrands.isNotEmpty() -> d.listedBrands
+                    else -> d.brands.map { it.brand }.filter { it.isNotBlank() }
                 }
             }
+            LiveFilterControls(
+                selectedRange = state.range,
+                customFrom = state.customFrom,
+                customTo = state.customTo,
+                activeFrom = d?.from,
+                activeTo = d?.to,
+                brands = brandOptions,
+                selectedBrand = state.brand,
+                onSelectRange = onSelectRange,
+                onSelectCustomRange = onSelectCustomRange,
+                onSelectBrand = onSelectBrand
+            )
         }
-        if (d != null && d.listedBrands.isNotEmpty()) item { BrandFilterRow(d.listedBrands, state.brand, onSelectBrand) }
         if (state.busy) item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
         if (state.error != null) item {
             QlarityCard(modifier = Modifier.fillMaxWidth(), containerColor = sem.badSoft) {
@@ -272,23 +279,36 @@ private fun LiveDashboardView(
 
         /* KPI tiles */
         val t = d.total
-        val tiles = buildList<Triple<String, String, String?>> {
-            add(Triple("Meta spend", fmt.money(t.spend), null))
-            add(Triple("Meta leads", fmt.int(t.metaLeads), "CPL ${fmt.money(t.cpl)}"))
-            add(Triple("${d.crmName} leads", fmt.int(t.crm.toDouble()), "repeats left out"))
-            add(Triple("Qualified", fmt.int(t.ql.toDouble()), "${fmt.pct(t.qlRate)} of CRM leads"))
-            add(Triple("Junk", fmt.int(t.junk.toDouble()), "${fmt.pct(t.junkRate)} of CRM leads"))
-            add(Triple("Qualified : junk", ratio(t.ql, t.junk), "CPQL ${fmt.money(t.cpql)}"))
+        val spendSpark = d.trend.map { it.spend.toFloat() }.takeIf { it.size >= 2 }
+        val leadsSpark = d.trend.map { it.metaLeads.toFloat() }.takeIf { it.size >= 2 }
+        val cplSpark = d.trend.filter { it.metaLeads > 0.0 }.map { (it.spend / it.metaLeads).toFloat() }.takeIf { it.size >= 2 }
+        val tiles = buildList {
+            add(LiveKpiData("Meta spend", fmt.money(t.spend), null, spendSpark, AmberDark, "live_kpi_spend"))
+            add(LiveKpiData("Meta leads", fmt.int(t.metaLeads), "${fmt.int(t.clicks.toDouble())} link clicks", leadsSpark, MetaBlue, "live_kpi_meta_leads"))
+            add(LiveKpiData("CPL", fmt.money(t.cpl), "Spend ÷ Meta leads", cplSpark, sem.amberText, "live_kpi_cpl"))
+            add(LiveKpiData("${d.crmName} leads", fmt.int(t.crm.toDouble()), "repeats left out", testTag = "live_kpi_crm_leads"))
+            add(LiveKpiData("Qualified", fmt.int(t.ql.toDouble()), "${fmt.pct(t.qlRate)} of CRM leads", testTag = "live_kpi_ql"))
+            add(LiveKpiData("Junk", fmt.int(t.junk.toDouble()), "${fmt.pct(t.junkRate)} of CRM leads", testTag = "live_kpi_junk"))
+            add(LiveKpiData("Qualified : junk", ratio(t.ql, t.junk), "CPQL ${fmt.money(t.cpql)}", testTag = "live_kpi_q_j"))
+            add(LiveKpiData("CTR", fmt.pct(t.ctr, 2), "${fmt.int(t.impressions.toDouble())} impressions", testTag = "live_kpi_ctr"))
             if (d.salesConfigured) {
-                add(Triple("Sales", fmt.int(t.won?.toDouble()), "Cost / sale ${fmt.money(t.costPerSale)}"))
-                add(Triple("Est. revenue", fmt.money(t.estRevenue), "estimate"))
+                add(LiveKpiData("Sales", fmt.int(t.won?.toDouble()), "Cost / sale ${fmt.money(t.costPerSale)}", testTag = "live_kpi_sales"))
+                add(LiveKpiData("Est. revenue", fmt.money(t.estRevenue), "estimate", testTag = "live_kpi_est_rev"))
             }
-            add(Triple("CTR", fmt.pct(t.ctr, 2), "${fmt.int(t.clicks.toDouble())} link clicks"))
         }
         items(tiles.chunked(2)) { pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                pair.forEach { (label, value, sub) ->
-                    KpiTile(label = label, value = value, subtitle = sub, modifier = Modifier.weight(1f))
+                pair.forEach { kpi ->
+                    KpiTile(
+                        label = kpi.label,
+                        value = kpi.value,
+                        subtitle = kpi.subtitle,
+                        sparkValues = kpi.sparkValues,
+                        sparkColor = kpi.sparkColor,
+                        modifier = Modifier
+                            .weight(1f)
+                            .let { m -> if (kpi.testTag != null) m.testTag(kpi.testTag) else m }
+                    )
                 }
                 if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
             }
@@ -475,6 +495,15 @@ private fun dayLabel(iso: String): String {
     val day = iso.substring(8, 10).toIntOrNull() ?: return iso
     return "$day ${MONTHS.getOrElse(m - 1) { "" }}"
 }
+
+private data class LiveKpiData(
+    val label: String,
+    val value: String,
+    val subtitle: String? = null,
+    val sparkValues: List<Float>? = null,
+    val sparkColor: Color? = null,
+    val testTag: String? = null
+)
 
 private fun ago(iso: String): String = try {
     val mins = Duration.between(OffsetDateTime.parse(iso.replace(" ", "T")), OffsetDateTime.now()).toMinutes()

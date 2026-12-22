@@ -18,6 +18,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
+
 enum class LivePhase { SIGNED_OUT, PICK_WORKSPACE, READY }
 
 /** Date ranges, counted in the workspace's own time zone by the server. */
@@ -25,7 +28,8 @@ enum class LiveRange(val label: String, val days: Int) {
     TODAY("Today", 1),
     D7("7 days", 7),
     D30("30 days", 30),
-    D90("90 days", 90)
+    D90("90 days", 90),
+    CUSTOM("Custom", 0)
 }
 
 data class LiveUiState(
@@ -36,6 +40,8 @@ data class LiveUiState(
     val workspaces: List<LiveWorkspace> = emptyList(),
     val workspace: LiveWorkspace? = null,
     val range: LiveRange = LiveRange.D30,
+    val customFrom: String? = null,
+    val customTo: String? = null,
     val brand: String? = null,
     val data: LiveDashboard? = null,
     val loadedAtMs: Long? = null,
@@ -119,8 +125,22 @@ class LiveViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun selectRange(r: LiveRange) {
-        if (r == _state.value.range) return
-        _state.update { it.copy(range = r) }
+        if (r == LiveRange.CUSTOM) return
+        if (r == _state.value.range && _state.value.customFrom == null && _state.value.customTo == null) return
+        _state.update { it.copy(range = r, customFrom = null, customTo = null) }
+        load()
+    }
+
+    fun selectCustomRange(fromIso: String, toIso: String) {
+        val parsedFrom = runCatching { LocalDate.parse(fromIso) }.getOrNull() ?: return
+        val parsedTo = runCatching { LocalDate.parse(toIso) }.getOrNull() ?: return
+        val orderedStart = if (parsedFrom.isAfter(parsedTo)) parsedTo else parsedFrom
+        val orderedEnd = if (parsedFrom.isAfter(parsedTo)) parsedFrom else parsedTo
+        val span = ChronoUnit.DAYS.between(orderedStart, orderedEnd) + 1
+        val clampedStart = if (span > 92L) orderedEnd.minusDays(91L) else orderedStart
+        val startStr = clampedStart.toString()
+        val endStr = orderedEnd.toString()
+        _state.update { it.copy(range = LiveRange.CUSTOM, customFrom = startStr, customTo = endStr) }
         load()
     }
 
@@ -209,7 +229,11 @@ class LiveViewModel(app: Application) : AndroidViewModel(app) {
         loadJob = viewModelScope.launch {
             try {
                 val s = _state.value
-                val d = api.dashboard(token, ws.id, s.range.days, s.brand)
+                val d = if (s.range == LiveRange.CUSTOM && s.customFrom != null && s.customTo != null) {
+                    api.dashboard(token, ws.id, 0, s.brand, from = s.customFrom, to = s.customTo)
+                } else {
+                    api.dashboard(token, ws.id, s.range.days, s.brand)
+                }
                 _state.update { it.copy(busy = false, data = d, loadedAtMs = System.currentTimeMillis()) }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e

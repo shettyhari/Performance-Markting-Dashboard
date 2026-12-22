@@ -163,8 +163,21 @@ class QlarityLiveApi(private val baseUrl: String = QLARITY_BASE_URL) {
         }.filter { it.id.isNotBlank() }
     }
 
-    suspend fun dashboard(token: String, workspaceId: String, days: Int, brand: String?): LiveDashboard {
-        val q = StringBuilder("$baseUrl/api/suite?op=mobile&days=$days")
+    suspend fun dashboard(
+        token: String,
+        workspaceId: String,
+        days: Int,
+        brand: String?,
+        from: String? = null,
+        to: String? = null
+    ): LiveDashboard {
+        val q = StringBuilder("$baseUrl/api/suite?op=mobile")
+        if (!from.isNullOrBlank() && !to.isNullOrBlank()) {
+            q.append("&from=").append(URLEncoder.encode(from, "UTF-8"))
+            q.append("&to=").append(URLEncoder.encode(to, "UTF-8"))
+        } else {
+            q.append("&days=").append(days)
+        }
         if (!brand.isNullOrBlank()) q.append("&brand=").append(URLEncoder.encode(brand, "UTF-8"))
         val json = request(
             q.toString(), "GET", null,
