@@ -15,10 +15,39 @@ const U = require("./_suite");
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "GET, POST, OPTIONS" };
 const body = (req) => { let b = req.body; if (typeof b === "string") { try { b = JSON.parse(b); } catch (e) { b = {}; } } return b || {}; };
 
-const DEFAULT_ANDROID_VERSION_CODE = 2;
-const DEFAULT_ANDROID_VERSION_NAME = "1.1";
-const DEFAULT_ANDROID_RELEASE_NOTES = "Live workspace sync, real-time analytics without sample data, Ask Qlarity AI insights, and in-app update checking.";
-const DEFAULT_ANDROID_FEATURES = ["Live workspace sync", "Real-time KPIs & trends", "Ask Qlarity AI insights", "In-app update check"];
+let BUNDLED_RELEASE = null;
+try { BUNDLED_RELEASE = require("../downloads/release.json"); } catch (e) {}
+
+const DEFAULT_ANDROID_VERSION_CODE = (BUNDLED_RELEASE && Number(BUNDLED_RELEASE.versionCode)) || 2;
+const DEFAULT_ANDROID_VERSION_NAME = (BUNDLED_RELEASE && String(BUNDLED_RELEASE.versionName || "")) || "1.1";
+const DEFAULT_ANDROID_RELEASE_NOTES = (BUNDLED_RELEASE && String(BUNDLED_RELEASE.releaseNotes || "")) || "Live workspace sync, real-time analytics without sample data, Ask Qlarity AI insights, and in-app update checking.";
+const DEFAULT_ANDROID_FEATURES = (BUNDLED_RELEASE && Array.isArray(BUNDLED_RELEASE.features)) ? BUNDLED_RELEASE.features : ["Live workspace sync", "Real-time KPIs & trends", "Ask Qlarity AI insights", "In-app update check"];
+
+const SITE_APK_PATH = "/downloads/qlarity-android.apk";
+const SITE_APK_TTL_MS = 5 * 60 * 1000;
+const siteApkCache = new Map();
+
+function hostOf(req) {
+  const raw = String((req && req.headers && (req.headers["x-forwarded-host"] || req.headers.host)) || "").split(",")[0].trim().toLowerCase();
+  return raw.replace(/:\d+$/, "");
+}
+
+function isLocalHost(h) {
+  return !h || h === "localhost" || h === "127.0.0.1" || h === "::1";
+}
+
+function isAllowedSiteHost(h) {
+  if (!h) return false;
+  if (h === "www.getqlarity.online" || h === "getqlarity.online") return true;
+  const appUrl = String(process.env.APP_URL || "").trim();
+  if (appUrl) {
+    try {
+      const u = new URL(appUrl);
+      if (u.hostname.toLowerCase() === h) return true;
+    } catch (e) {}
+  }
+  return false;
+}
 
 function findLocalApk() {
   const candidates = [
@@ -26,63 +55,96 @@ function findLocalApk() {
     path.join(process.cwd(), "app", "build", "outputs", "apk", "debug", "app-debug.apk"),
     path.join(process.cwd(), ".build-outputs", "app-debug.apk")
   ];
-  for (const p of candidates) {
+  for (const filePath of candidates) {
     try {
-      const st = fs.statSync(p);
-      if (st.isFile() && st.size > 0) return { filePath: p, size: st.size, mtime: st.mtime.toISOString() };
+      const st = fs.statSync(filePath);
+      if (st.isFile() && st.size > 0) return { filePath, size: st.size, mtime: st.mtime.toISOString() };
     } catch (e) {}
   }
   return null;
 }
 
-/* On Vercel a function can't read the website's files, so downloads/qlarity-android.apk is looked up as a page of the site itself
-   (a HEAD request to this deployment, own host only; remembered for a minute). Locally (npm start) the file is read directly. */
-const APK_PATH = "/downloads/qlarity-android.apk";
-let siteApkMemo = { at: 0, origin: "", v: null };
-function siteOrigin(req) {
-  const h = String((req && req.headers && (req.headers["x-forwarded-host"] || req.headers.host)) || "").split(",")[0].trim().toLowerCase();
-  if (/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(h)) return "http://" + h;
-  if (/^[a-z0-9.-]+(:\d+)?$/.test(h) && (h === "getqlarity.online" || /\.getqlarity\.online$/.test(h) || /\.vercel\.app$/.test(h))) return "https://" + h;
-  const app = String(process.env.APP_URL || "").trim().replace(/\/+$/, "");
-  return /^https:\/\/[^\s/]+$/i.test(app) ? app : "";
-}
-async function siteApk(req) {
-  const origin = siteOrigin(req); if (!origin) return null;
-  if (siteApkMemo.origin === origin && Date.now() - siteApkMemo.at < 60000) return siteApkMemo.v;
-  let v = null;
+async function probeSiteApk(host) {
+  const now = Date.now();
+  const cached = siteApkCache.get(host);
+  if (cached && cached.exp > now) return cached.val;
+  let val = null;
   try {
-    const r = await fetch(origin + APK_PATH, { method: "HEAD", redirect: "manual", signal: AbortSignal.timeout(4000) });
-    const size = +r.headers.get("content-length") || 0, type = String(r.headers.get("content-type") || "");
-    if (r.status === 200 && size > 100000 && !/text\/html/i.test(type)) {
-      const lm = Date.parse(r.headers.get("last-modified") || "");
-      v = { url: APK_PATH, size, mtime: isFinite(lm) ? new Date(lm).toISOString() : null };
+    const resp = await fetch("https://" + host + SITE_APK_PATH, { method: "HEAD" });
+    const ct = String((resp && resp.headers && resp.headers.get && resp.headers.get("content-type")) || "").toLowerCase();
+    if (resp && resp.status === 200 && ct && ct.indexOf("text/html") < 0) {
+      const cl = parseInt(String(resp.headers.get("content-length") || ""), 10);
+      const lmRaw = String(resp.headers.get("last-modified") || "").trim();
+      const lmMs = lmRaw ? Date.parse(lmRaw) : NaN;
+      val = {
+        url: SITE_APK_PATH,
+        size: isFinite(cl) && cl > 0 ? cl : null,
+        updatedAt: isFinite(lmMs) ? new Date(lmMs).toISOString() : null
+      };
     }
-  } catch (e) { v = null; }
-  siteApkMemo = { at: Date.now(), origin, v };
-  return v;
+  } catch (e) {}
+  siteApkCache.set(host, { val, exp: now + (val ? SITE_APK_TTL_MS : 60 * 1000) });
+  return val;
 }
 
-async function appReleaseInfo(req) {
+function baseReleaseFields() {
   const codeRaw = parseInt(process.env.ANDROID_VERSION_CODE || "", 10);
   const versionCode = isFinite(codeRaw) && codeRaw > 0 ? codeRaw : DEFAULT_ANDROID_VERSION_CODE;
   const versionName = String(process.env.ANDROID_VERSION_NAME || DEFAULT_ANDROID_VERSION_NAME).trim() || DEFAULT_ANDROID_VERSION_NAME;
-  const envUrl = String(process.env.ANDROID_APK_URL || "").trim();
-  const validEnvUrl = /^https?:\/\/\S+$/i.test(envUrl) ? envUrl : "";
-  const local = validEnvUrl ? null : (findLocalApk() || (await siteApk(req)));
-  const apkAvailable = !!(validEnvUrl || local);
   const releaseNotes = String(process.env.ANDROID_RELEASE_NOTES || DEFAULT_ANDROID_RELEASE_NOTES).trim();
   return {
-    appName: process.env.APP_NAME || "Qlarity",
+    appName: process.env.APP_NAME || (BUNDLED_RELEASE && BUNDLED_RELEASE.appName) || "Qlarity",
     versionCode,
     versionName,
-    apkAvailable,
-    downloadUrl: validEnvUrl ? validEnvUrl : (local ? "/api/suite?op=apk" : null),
-    source: validEnvUrl ? "external" : (local ? "local" : "none"),
-    fileSizeBytes: local ? local.size : null,
-    updatedAt: local ? local.mtime : null,
     releaseNotes,
     features: DEFAULT_ANDROID_FEATURES
   };
+}
+
+async function appReleaseInfo(req) {
+  const base = baseReleaseFields();
+  const envUrl = String(process.env.ANDROID_APK_URL || "").trim();
+  if (/^https?:\/\/\S+$/i.test(envUrl)) {
+    return Object.assign(base, {
+      apkAvailable: true,
+      downloadUrl: envUrl,
+      source: "external",
+      fileSizeBytes: null,
+      updatedAt: null
+    });
+  }
+  const host = hostOf(req);
+  if (isAllowedSiteHost(host)) {
+    const site = await probeSiteApk(host);
+    if (site) {
+      return Object.assign(base, {
+        apkAvailable: true,
+        downloadUrl: "/api/suite?op=apk",
+        source: "site",
+        fileSizeBytes: site.size,
+        updatedAt: site.updatedAt
+      });
+    }
+  }
+  if (isLocalHost(host)) {
+    const local = findLocalApk();
+    if (local) {
+      return Object.assign(base, {
+        apkAvailable: true,
+        downloadUrl: "/api/suite?op=apk",
+        source: "local",
+        fileSizeBytes: local.size,
+        updatedAt: local.mtime
+      });
+    }
+  }
+  return Object.assign(base, {
+    apkAvailable: false,
+    downloadUrl: null,
+    source: "none",
+    fileSizeBytes: null,
+    updatedAt: null
+  });
 }
 
 async function serveApk(req, res) {
@@ -93,13 +155,21 @@ async function serveApk(req, res) {
     res.setHeader("cache-control", "no-store");
     return res.end();
   }
-  const local = findLocalApk();
+  const host = hostOf(req);
+  if (isAllowedSiteHost(host)) {
+    const site = await probeSiteApk(host);
+    if (site) {
+      res.statusCode = 302;
+      res.setHeader("location", site.url);
+      res.setHeader("cache-control", "no-store");
+      return res.end();
+    }
+  }
+  const local = isLocalHost(host) ? findLocalApk() : null;
   if (!local) {
-    const site = await siteApk(req);   // published with the website: send the browser / app straight to it
-    if (site) { res.statusCode = 302; res.setHeader("location", site.url); res.setHeader("cache-control", "no-store"); return res.end(); }
     return D.send(res, 404, { error: "No APK file is published on this server yet. Set ANDROID_APK_URL in Vercel or place a release build at downloads/qlarity-android.apk." });
   }
-  const info = await appReleaseInfo(req);
+  const info = baseReleaseFields();
   const safeVer = info.versionName.replace(/[^a-zA-Z0-9._-]/g, "");
   res.statusCode = 200;
   res.setHeader("content-type", "application/vnd.android.package-archive");
