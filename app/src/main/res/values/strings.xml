@@ -1,0 +1,49 @@
+<resources>
+    <string name="app_name">Qlarity</string>
+    <string name="app_tagline">Your Business. Your Data. Complete Clarity.</string>
+    <string name="illustrative_badge">Illustrative data</string>
+
+    <string name="nav_overview">Overview</string>
+    <string name="nav_campaigns">Campaigns</string>
+    <string name="nav_leads">Leads</string>
+    <string name="nav_suite">Suite</string>
+    <string name="nav_settings">Settings</string>
+
+    <string name="ask_qlarity_title">Ask Qlarity</string>
+    <string name="ask_qlarity_placeholder">Ask about spend, CPL, CPQL, or campaigns…</string>
+    <string name="ask_qlarity_firebase_notice">Sample mode: Live Gemini AI analytics require Firebase AI Logic. Enable Firebase to connect Ask Qlarity to live Gemini responses.</string>
+    <string name="ask_qlarity_connected">Gemini AI connected</string>
+    <string name="ask_qlarity_streaming">Thinking with live workspace data…</string>
+    <string name="ask_qlarity_morning_digest">Generate Digest</string>
+
+    <string name="overview_revenue_vs_spend">Revenue vs spend</string>
+    <string name="overview_channel_perf">Channel performance</string>
+    <string name="overview_brand_summary">Brand performance</string>
+    <string name="overview_acct_qual">Qualification by account &amp; campaign</string>
+
+    <string name="leads_funnel_title">Lead to sale funnel</string>
+    <string name="leads_status_dist">Status distribution</string>
+    <string name="leads_add_lead">Add lead</string>
+
+    <string name="campaigns_add">Add campaign row</string>
+    <string name="campaigns_search_hint">Search campaigns or accounts</string>
+
+    <string name="settings_workspace">Workspace</string>
+    <string name="settings_ql_statuses">QL &amp; Sale statuses</string>
+    <string name="settings_brands">Brands &amp; deal values</string>
+    <string name="settings_work_hours">Working hours &amp; SLA</string>
+    <string name="settings_integrations">Integrations &amp; sync</string>
+    <string name="settings_plan">Plan &amp; usage</string>
+    <string name="settings_reset_demo">Reset sample dataset</string>
+
+    <string name="not_available">N/A</string>
+    <string name="cd_brand_logo">Qlarity logo</string>
+    <string name="cd_ask_qlarity">Open Ask Qlarity AI assistant</string>
+    <string name="cd_close">Close</string>
+    <string name="cd_back">Navigate back</string>
+    <string name="cd_send">Send message</string>
+    <string name="cd_add">Add item</string>
+    <string name="cd_delete">Delete</string>
+    <string name="cd_filter">Filter</string>
+    <string name="cd_theme_toggle">Toggle dark theme</string>
+</resources>
