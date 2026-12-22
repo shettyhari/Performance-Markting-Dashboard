@@ -7926,13 +7926,16 @@ function readAuthReturn(){
 function sbSignOut(){ return lpAuth.signOut().then(function(){ try { localStorage.removeItem("lp-org"); } catch (e) {} return sbSession(null); }).then(function(){
   state.source = "none"; state.raw = null; state.R = null; state.metaFiles = []; state.pending = {meta: null, crm: null}; sb.msg = null; sb.mode = "signin";
   ["upload", "saved", "export"].forEach(function(id){ document.getElementById(id).hidden = true; }); render(); }); }
-/* page through a query 1000 rows at a time (the API's limit per request) */
-function sbAll(build, onPage){
+/* page through a query 1000 rows at a time (the API's limit per request). With `key` (a unique column the query is ordered by, ascending,
+   and selects) each page is the rows after the last one seen, so rows a sync adds or removes during the load can't shift the pages:
+   offsets did, and a CRM sync while the page loaded counted a block of leads twice. */
+function sbAll(build, onPage, key){
   var out = [], size = 1000;
-  function page(from){ return build().range(from, from + size - 1).then(function(r){
-    if (r.error) throw r.error; out = out.concat(r.data || []); if (onPage) onPage(out.length);
-    return (r.data || []).length < size ? out : page(from + size); }); }
-  return page(0);
+  function done(r){ if (r.error) throw r.error; out = out.concat(r.data || []); if (onPage) onPage(out.length); return (r.data || []).length < size; }
+  function page(from){ return build().range(from, from + size - 1).then(function(r){ return done(r) ? out : page(from + size); }); }
+  function after(last){ var q = build(); if (last !== null) q = q.gt(key, last);
+    return q.limit(size).then(function(r){ if (done(r)) return out; var v = out[out.length - 1][key]; return v === null || v === undefined ? out : after(v); }); }
+  return key ? after(null) : page(0);
 }
 function isoDay(d){ var x = ymd(d); return x.y + "-" + String(x.m + 1).padStart(2, "0") + "-" + String(x.d).padStart(2, "0"); }
 function tsStr(ms){ return isNum(ms) ? new Date(ms).toISOString().slice(0, 19).replace("T", " ") : null; }
@@ -8190,15 +8193,15 @@ function dbLoad(range, onProgress){
   if (isGoogle()) return dbLoadGoogle(range, onProgress);
   var S = state.settings, cc = S.cols.crm, p = {meta: 0, crm: 0};
   var tell = function(){ if (onProgress) onProgress(p); };
-  var mq = function(){ var q = sb.client.from("meta_ad_rows").select("campaign,adset,ad,day,day_end,spend,results,result_indicator,currency,impressions,clicks,reach,brand,source_file" + (sb.noAdId ? "" : ",ad_id") + (sb.noPur ? "" : ",purchases,purchase_value")).order("id");
+  var mq = function(){ var q = sb.client.from("meta_ad_rows").select("id,campaign,adset,ad,day,day_end,spend,results,result_indicator,currency,impressions,clicks,reach,brand,source_file" + (sb.noAdId ? "" : ",ad_id") + (sb.noPur ? "" : ",purchases,purchase_value")).order("id");
     return range ? q.lte("day", isoDay(range.to)).gte("day_end", isoDay(range.from)) : q; };
   var cq = function(){ var q = sb.client.from("crm_leads").select("lead_id,created_on,lead_source,campaign,adset,ad,status,crm_brand,first_call,owner,manager,prev_lead,prev_created,dup_match,lead_name,phone,email,source_file").order("lead_id");
     return range ? q.gte("created_on", isoDay(range.from) + " 00:00:00").lt("created_on", isoDay(range.to + 1) + " 00:00:00") : q; };
-  var mAll = function(){ return sbAll(mq, function(n){ p.meta = n; tell(); }).catch(function(e){ var m = (e && e.message) || "";
+  var mAll = function(){ return sbAll(mq, function(n){ p.meta = n; tell(); }, "id").catch(function(e){ var m = (e && e.message) || "";
     if (!sb.noAdId && /ad_id/i.test(m)){ sb.noAdId = true; return mAll(); }
     if (!sb.noPur && /purchase/i.test(m)){ sb.noPur = true; return mAll(); }   /* database not updated for purchases yet: load without them */
     throw e; }); };
-  return Promise.all([mAll(), sbAll(cq, function(n){ p.crm = n; tell(); }),
+  return Promise.all([mAll(), sbAll(cq, function(n){ p.crm = n; tell(); }, "lead_id"),
     sb.client.from("data_days").select("d").then(function(r){ if (r.error) throw r.error; return r.data; }),
     sb.client.from("org_settings").select("settings,updated_at,updated_by").eq("org_id", sb.org.id).maybeSingle().then(function(r){ return r.error ? null : r.data; })])
   .then(function(res){
@@ -8225,11 +8228,11 @@ function dbLoad(range, onProgress){
 function dbLoadGoogle(range, onProgress){
   var S = state.settings, cc = S.cols.crm, p = {meta: 0, crm: 0};
   var tell = function(){ if (onProgress) onProgress(p); };
-  var gq = function(){ var q = sb.client.from("google_ad_rows").select("campaign,campaign_id,day,spend,conversions,impressions,clicks,currency,brand,account_id,account_name").order("id");
+  var gq = function(){ var q = sb.client.from("google_ad_rows").select("id,campaign,campaign_id,day,spend,conversions,impressions,clicks,currency,brand,account_id,account_name").order("id");
     return range ? q.gte("day", isoDay(range.from)).lte("day", isoDay(range.to)) : q; };
   var cq = function(){ var q = sb.client.from("v_crm_google").select("lead_id,created_on,lead_source,utm_campaign,utm_content,status,crm_brand,first_call,owner,manager,prev_lead,prev_created,dup_match,lead_name,phone,email").order("lead_id");
     return range ? q.gte("created_on", isoDay(range.from) + " 00:00:00").lt("created_on", isoDay(range.to + 1) + " 00:00:00") : q; };
-  return Promise.all([sbAll(gq, function(n){ p.meta = n; tell(); }), sbAll(cq, function(n){ p.crm = n; tell(); }),
+  return Promise.all([sbAll(gq, function(n){ p.meta = n; tell(); }, "id"), sbAll(cq, function(n){ p.crm = n; tell(); }, "lead_id"),
     sb.client.from("data_days").select("d").then(function(r){ if (r.error) throw r.error; return r.data; }),
     sb.client.from("org_settings").select("settings,updated_at,updated_by").eq("org_id", sb.org.id).maybeSingle().then(function(r){ return r.error ? null : r.data; })])
   .then(function(res){

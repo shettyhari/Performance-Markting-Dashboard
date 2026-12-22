@@ -32,7 +32,8 @@ async function run(S, opt) {
   if (!(await token())) return { skipped: "No Conversions API or Meta token yet (Settings › Data connections)." };
   if (!C.since) return { skipped: "Pick “Send leads created from” in Settings › Attribution & sync first." };
   const W = U.wonSet(S), from = [C.since, U.addDays(U.istDay(0), -C.windowDays)].sort()[1];
-  const leads = await U.sbAll("crm_leads?select=lead_id,created_on,campaign,status,brand,is_ql,phone,email,fb_lead_id&created_on=gte." + from + "&prev_lead=is.null&order=created_on", 30000);
+  const leads = await U.sbAll("crm_leads?select=lead_id,created_on,campaign,status,brand,is_ql,phone,email,fb_lead_id&created_on=gte." + from + "&prev_lead=is.null&order=lead_id", 30000)
+    .then((r) => r.sort((a, b) => (a.created_on < b.created_on ? -1 : a.created_on > b.created_on ? 1 : 0)));
   const want = [];
   leads.forEach((L) => {
     if (C.sendQl && L.is_ql) want.push([L, "ql"]);

@@ -377,6 +377,29 @@ test("Meta leads: the dashboard and the database agree (form / WhatsApp website 
   }
 });
 
+test("dashboard paging: a CRM sync adding leads while the page loads never counts a lead twice", async () => {
+  const { sbAll } = fromApp(["sbAll"]);
+  const pad = (n) => String(n).padStart(5, "0");
+  let rows = Array.from({ length: 2500 }, (_, i) => ({ lead_id: "L" + pad(i) })), calls = 0;
+  const build = () => {
+    const q = { _gt: null, _lim: null, _rg: null,
+      gt(c, v) { q._gt = v; return q; }, limit(n) { q._lim = n; return q.run(); }, range(a, b) { q._rg = [a, b]; return q.run(); },
+      run() { calls++; if (calls === 2) rows = rows.concat(Array.from({ length: 300 }, (_, i) => ({ lead_id: "A" + pad(i) })));
+        const sorted = rows.slice().sort((a, b) => (a.lead_id < b.lead_id ? -1 : 1));
+        let out = q._gt !== null ? sorted.filter((r) => r.lead_id > q._gt) : sorted;
+        out = q._lim ? out.slice(0, q._lim) : out.slice(q._rg[0], q._rg[1] + 1);
+        return Promise.resolve({ data: out, error: null }); } };
+    return q;
+  };
+  const got = await sbAll(build, null, "lead_id");
+  const ids = got.map((r) => r.lead_id);
+  assert.strictEqual(new Set(ids).size, ids.length, "no lead twice");
+  assert.strictEqual(ids.filter((x) => x[0] === "L").length, 2500, "every lead that was there is loaded");
+  rows = Array.from({ length: 2500 }, (_, i) => ({ lead_id: "L" + pad(i) })); calls = 0;
+  const off = await sbAll(build, null);   // the old offset paging shows the bug this fixes
+  assert.ok(off.length > new Set(off.map((r) => r.lead_id)).size, "offsets read the shifted block twice");
+});
+
 test("qualified / junk: the server (Android app) classifies statuses exactly like the dashboard", () => {
   const ctx = fromApp(["QL_POS_DEF", "QL_NEG_DEF", "classifyStatus", "statusKind"]);
   const { statusKinder } = require("../api/_suite");

@@ -111,9 +111,28 @@ function sbFetch(path, opt) {
   if (method === "POST" && table.indexOf("rpc/") !== 0) opt.body = scopeBody(opt.body, o);
   return raw(p, opt);
 }
+/* every row of a filtered select, 1,000 at a time. Ordered by a unique key (order=id or order=lead_id, either direction) it pages by that
+   key — the next page is the rows after the last one seen — so rows a sync adds or removes while it reads can't shift a page and make it
+   read a row twice or skip one (offset paging did: a CRM sync during a load counted leads twice). Any other order pages by offset. */
 async function sbAll(path, cap) {
+  cap = cap || 100000;
   let out = [];
-  for (let off = 0; off < (cap || 100000); off += 1000) {
+  const key = /[?&]order=(id|lead_id)(?:\.(asc|desc))?(?=&|$)/.exec(path);
+  if (key) {
+    const col = key[1], desc = key[2] === "desc", sel = /[?&]select=([^&]*)/.exec(path);
+    let p = path, last = null;
+    if (sel && sel[1] !== "*" && sel[1].split(",").indexOf(col) < 0) p = p.replace("select=" + sel[1], "select=" + sel[1] + "," + col);
+    while (out.length < cap) {
+      const size = Math.min(1000, cap - out.length);
+      const rows = await sbFetch(p + (last === null ? "" : "&" + col + "=" + (desc ? "lt." : "gt.") + encodeURIComponent(last)) + "&limit=" + size);
+      out = out.concat(rows || []);
+      if (!rows || rows.length < size) break;
+      last = rows[rows.length - 1][col];
+      if (last === null || last === undefined) break;
+    }
+    return out;
+  }
+  for (let off = 0; off < cap; off += 1000) {
     const rows = await sbFetch(path, { headers: { range: off + "-" + (off + 999), "range-unit": "items" } });
     out = out.concat(rows || []);
     if (!rows || rows.length < 1000) break;

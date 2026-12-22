@@ -27,7 +27,7 @@ async function run(S, opt) {
   const accs = (S.metaAccounts || []).filter((a) => a && a.id && a.on !== false && a.brand);
   const accOf = {}; accs.forEach((a) => { if (!accOf[a.brand]) accOf[a.brand] = act(a.id); });
   const W = U.wonSet(S), from = U.addDays(U.istDay(0), -C.lookbackDays);
-  const leads = await U.sbAll("crm_leads?select=lead_id,brand,status,is_ql,phone,email&created_on=gte." + from + "&prev_lead=is.null", 60000);
+  const leads = await U.sbAll("crm_leads?select=lead_id,brand,status,is_ql,phone,email&created_on=gte." + from + "&prev_lead=is.null&order=lead_id", 60000);
   const lists = await U.sbFetch("audience_lists?select=*");
   const have = {}; (lists || []).forEach((l) => { have[l.k] = l; });
   const report = [];

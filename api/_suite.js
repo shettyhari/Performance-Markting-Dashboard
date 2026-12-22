@@ -113,7 +113,8 @@ async function googleRows(from, to) {
 }
 async function crmLeads(from, to, extra) {
   const cols = "lead_id,created_on,lead_source,campaign,adset,ad,status,brand,is_ql,owner,manager,prev_lead" + (extra ? "," + extra : "");
-  return sbAll("crm_leads?select=" + cols + "&created_on=gte." + from + "&created_on=lt." + addDays(to, 1) + "&prev_lead=is.null&order=created_on");
+  const rows = await sbAll("crm_leads?select=" + cols + "&created_on=gte." + from + "&created_on=lt." + addDays(to, 1) + "&prev_lead=is.null&order=lead_id");   // paged by lead id (see _db.js sbAll)
+  return rows.sort((a, b) => (a.created_on < b.created_on ? -1 : a.created_on > b.created_on ? 1 : 0));
 }
 
 /* brand and campaign numbers with the dashboard's definitions */

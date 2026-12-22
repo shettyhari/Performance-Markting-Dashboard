@@ -94,6 +94,27 @@ test("mobile (Android app): totals, junk and statuses for the listed brands; QL 
   assert.strictEqual((await U.mobile(S0, { days: 400 })).from, d(-91), "capped at 92 days");
   assert.strictEqual(one.total.crm, 1); assert.deepStrictEqual(one.statuses.map((x) => x.status), ["Not interested"]);
 });
+test("paging: a sync adding leads mid-load never makes the server read a lead twice (pages by lead id, not offset)", async () => {
+  const pad = (n) => String(n).padStart(5, "0");
+  let rows = Array.from({ length: 2500 }, (_, i) => ({ lead_id: "L" + pad(i), status: "New" })), calls = 0, paths = [];
+  global.fetch = async (url, opt) => {
+    const path = decodeURIComponent(String(url).split("/rest/v1/")[1] || ""); paths.push(path); calls++;
+    if (calls === 2) rows = rows.concat(Array.from({ length: 300 }, (_, i) => ({ lead_id: "A" + pad(i), status: "New" })));   // sync lands mid-load
+    const sorted = rows.slice().sort((a, b) => (a.lead_id < b.lead_id ? -1 : 1));
+    const gt = /lead_id=gt\.([^&]+)/.exec(path), lim = /limit=(\d+)/.exec(path), rg = opt && opt.headers && opt.headers.range;
+    let out = gt ? sorted.filter((r) => r.lead_id > gt[1]) : sorted;
+    if (lim) out = out.slice(0, +lim[1]); else if (rg) { const [a, b] = rg.split("-").map(Number); out = out.slice(a, b + 1); }
+    return { ok: true, status: 200, headers: { get: () => null }, text: async () => JSON.stringify(out), json: async () => out };
+  };
+  const got = await U.sbAll("crm_leads?select=status&order=lead_id");
+  const ids = got.map((r) => r.lead_id);
+  assert.strictEqual(new Set(ids).size, ids.length, "no lead read twice");
+  assert.ok(ids.filter((x) => x[0] === "L").length === 2500, "every lead that was there is read");
+  assert.ok(/select=status,lead_id/.test(paths[0]), "the key column is added to the select");
+  rows = Array.from({ length: 2500 }, (_, i) => ({ lead_id: "L" + pad(i), status: "New" })); calls = 0;
+  const old = await U.sbAll("crm_leads?select=lead_id,status");   // no unique order: offsets (kept for other tables)
+  assert.ok(old.length >= 2500);
+});
 test("channels: click ids, AI engines, search, social, email, direct", () => {
   assert.strictEqual(U.channelOf({ fbclid: "x" }), "Meta Ads");
   assert.strictEqual(U.channelOf({ gclid: "x" }), "Google Ads");
