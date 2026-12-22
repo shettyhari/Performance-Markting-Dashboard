@@ -105,7 +105,8 @@ async function setState(sbFetch, k, v) { await sbFetch("alert_state?on_conflict=
 async function logSent(sbFetch, kind, text) { try { await sbFetch("alert_log", { method: "POST", headers: { prefer: "return=minimal" }, body: JSON.stringify([{ kind, text: String(text).slice(0, 8000) }]) }); } catch (e) { /* log only */ } }
 async function chatOf(sbFetch) { const t = await getState(sbFetch, "telegram"); return t && t.chat_id ? t : null; }
 /* where alerts go: the shared Qlarity bot (when the recipient connected it) and every channel an admin switched on in Settings › Alerts.
-   send() throws only when every channel failed, so the retry box (outbox) never sends a message twice to a channel that took it. */
+   send() answers how many took it and throws only when every channel that is set up failed, so the retry box (outbox) never sends a
+   message twice to a channel that took it. A channel switched on without its token / recipient is skipped (0, no error), except for a test. */
 async function targetOf(sbFetch, S) {
   S = S || (await DB.orgSettings());
   const chat = T.configured() ? await chatOf(sbFetch) : null;
@@ -114,10 +115,10 @@ async function targetOf(sbFetch, S) {
     let ok = 0, err = null;
     if (chat) { try { await T.send(chat.chat_id, html); ok++; } catch (e) { err = e; } }
     const b = await N.broadcast(sbFetch, S, kind, html); ok += b.sent;
-    if (!ok && (chat || b.tried)) throw err || new Error(Object.keys(b.results).map((k) => N.LABEL[k] + ": " + b.results[k].err).join("; "));
+    if (!ok && (chat || b.tried || (kind === "test" && b.skipped))) throw err || new Error(Object.keys(b.results).filter((k) => !b.results[k].ok).map((k) => N.LABEL[k] + ": " + b.results[k].err).join("; "));
     return ok; } };
 }
-async function deliver(sbFetch, kind, html, S) { const t = await targetOf(sbFetch, S); if (!t) return false; await t.send(kind, html); await logSent(sbFetch, kind, html); return true; }
+async function deliver(sbFetch, kind, html, S) { const t = await targetOf(sbFetch, S); if (!t) return false; if (!(await t.send(kind, html))) return false; await logSent(sbFetch, kind, html); return true; }
 
 const accountsOf = (S) => (Array.isArray(S.metaAccounts) ? S.metaAccounts : []).filter((a) => a && a.id && a.on !== false);
 const actId = (id) => (String(id).indexOf("act_") === 0 ? String(id) : "act_" + id);

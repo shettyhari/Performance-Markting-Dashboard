@@ -322,6 +322,15 @@ test("alert channels: webhook hosts, WhatsApp text, levels, one failing channel 
     const t = await A.targetOf(db.fetch, settings({ alerts: { channels: { wa: S.alerts.channels.wa } } }));
     assert.ok(t && !t.chat); await assert.rejects(t.send("cpl", "x"), /401/);
     assert.strictEqual(await A.targetOf(db.fetch, settings()), null, "nothing connected: nowhere to send");
+    // a channel switched on but not set up (no bot token) is skipped, not a failed run; a test still says why
+    delete secrets.alert_tg_token; calls.length = 0;
+    const St = settings({ alerts: { channels: { tg: { on: true, chats: "123" } } } });
+    r = await N.broadcast(db.fetch, St, "cpl", "x");
+    assert.strictEqual(r.tried, 0); assert.strictEqual(r.skipped, 1); assert.ok(r.results.tg.notSetUp && /no bot token/.test(r.results.tg.err));
+    const t2 = await A.targetOf(db.fetch, St);
+    assert.strictEqual(await t2.send("cpl", "x"), 0, "nothing to send to: no error, nothing for the retry box");
+    await assert.rejects(t2.send("test", "x"), /no bot token/);
+    assert.strictEqual(await A.deliver(db.fetch, "cpl", "x", St), false); assert.strictEqual(calls.length, 0);
   } finally { DBm.orgSecret = orig; global.fetch = of; }
 });
 

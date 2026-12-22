@@ -41,12 +41,16 @@ async function post(url, body, headers) {
   return b;
 }
 
+/* a channel switched on but not set up (no token / key / address / recipient): kept for Settings, but not a failed delivery,
+   so an unfinished channel doesn't fail every alert run (it did: every 5 minutes, 502s in the console) */
+const notSetUp = (msg) => Object.assign(new Error(msg), { setup: true });
+
 /* ---------- senders ---------- */
 async function sendTelegram(ch, html) {
   const token = await DB.orgSecret("alert_tg_token"), botId = String(token || "").split(":")[0], all = list(ch.chats), chats = all.filter((c) => c !== botId);
-  if (!token) throw new Error("no bot token saved");
-  if (all.length && !chats.length) throw new Error("that chat id is the bot's own id (the number before the “:” in its token), and a bot can't message itself. Send /start to the bot from your Telegram, click Find chats and tick your name or group instead.");
-  if (!chats.length) throw new Error("no chat id");
+  if (!token) throw notSetUp("no bot token saved");
+  if (all.length && !chats.length) throw notSetUp("that chat id is the bot's own id (the number before the “:” in its token), and a bot can't message itself. Send /start to the bot from your Telegram, click Find chats and tick your name or group instead.");
+  if (!chats.length) throw notSetUp("no chat id");
   for (const c of chats) await T.send(c, html, token);
   return chats.length;
 }
@@ -72,8 +76,8 @@ async function waOne(ch, key, number, text) {
 }
 async function sendWhatsApp(ch, html) {
   const key = await DB.orgSecret("alert_wa_key"), nums = list(ch.numbers).map(digits).filter((n) => n.length >= 10);
-  if (!key) throw new Error("no API key saved");
-  if (!nums.length) throw new Error("no WhatsApp number");
+  if (!key) throw notSetUp("no API key saved");
+  if (!nums.length) throw notSetUp("no WhatsApp number");
   const text = waText(html), errs = [];
   for (const n of nums) { try { await waOne(ch, key, n, text); } catch (e) { errs.push("…" + n.slice(-4) + ": " + e.message); } }
   if (errs.length === nums.length) throw new Error(errs.join("; "));
@@ -81,14 +85,14 @@ async function sendWhatsApp(ch, html) {
 }
 async function sendEmail(ch, html, kind) {
   const M = require("./_mail"), to = list(ch.to).filter((x) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x));
-  if (!to.length) throw new Error("no email address");
+  if (!to.length) throw notSetUp("no email address");
   const text = plain(html), first = (text.split("\n")[0] || "Alert").replace(/[^\w\s·:%₹().,\-–|/&]/g, "").trim().slice(0, 90);
   await M.sendText(to.join(", "), DB.orgName() + " · " + (first || kind), text);
   return to.length;
 }
 async function sendHook(ch, html) {
   const url = await DB.orgSecret("alert_webhook_url"), kind = String(ch.kind || "slack");
-  if (!url) throw new Error("no webhook URL saved");
+  if (!url) throw notSetUp("no webhook URL saved");
   if (!hookAllowed(url, kind)) throw new Error("that isn't a " + HOOK_KINDS[kind] + " incoming-webhook address");
   const text = plain(html);
   if (kind === "teams") {   // Teams Workflows ("Post to a channel when a webhook request is received") takes an Adaptive Card
@@ -110,7 +114,8 @@ function hookAllowed(url, kind) {
 const SENDERS = { tg: sendTelegram, wa: sendWhatsApp, email: sendEmail, hook: sendHook };
 const LABEL = { tg: "Telegram (own bot)", wa: "WhatsApp", email: "Email", hook: "Chat webhook" };
 
-/* send to every channel that is on and wants this kind; returns how many channels took it. Each channel's last result is kept for Settings. */
+/* send to every channel that is on and wants this kind; returns how many channels took it (sent), how many were tried and how many are
+   switched on but not set up (skipped, not counted as tried). Each channel's last result is kept for Settings. */
 async function broadcast(sbFetch, S, kind, html, only) {
   const C = channelsOf(S); let names = Object.keys(SENDERS).filter((k) => C[k] && C[k].on && (!only || only === k) && wants(C[k], kind));
   if (!names.length) return { sent: 0, tried: 0, results: {} };
@@ -119,17 +124,18 @@ async function broadcast(sbFetch, S, kind, html, only) {
   if (kind === "summary" && !only) names = names.filter((k) => { const ev = +C[k].summaryEvery || 0, last = prev[k] && prev[k].lastSummary;
     return !(ev > 30 && last && Date.now() - Date.parse(last) < (ev - 3) * 60000); });
   if (!names.length) return { sent: 0, tried: 0, results: {} };
-  const results = {}; let sent = 0;
+  const results = {}; let sent = 0, skipped = 0;
   for (const k of names) {
     const was = prev[k] && prev[k].lastSummary ? { lastSummary: prev[k].lastSummary } : {};
     try { await SENDERS[k](C[k], html, kind); results[k] = Object.assign(was, { ok: true, at: new Date().toISOString() }, kind === "summary" ? { lastSummary: new Date().toISOString() } : {}); sent++; }
-    catch (e) { results[k] = Object.assign(was, { ok: false, at: new Date().toISOString(), err: String((e && e.message) || e).slice(0, 300) }); }
+    catch (e) { if (e && e.setup) skipped++;
+      results[k] = Object.assign(was, { ok: false, at: new Date().toISOString(), err: String((e && e.message) || e).slice(0, 300) }, e && e.setup ? { notSetUp: true } : {}); }
   }
   try {
     await sbFetch("alert_state?on_conflict=k", { method: "POST", headers: { prefer: "resolution=merge-duplicates,return=minimal" },
       body: JSON.stringify([{ k: "channels", v: Object.assign({}, prev, results), updated_at: new Date().toISOString() }]) });
   } catch (e) { /* status only */ }
-  return { sent, tried: names.length, results };
+  return { sent, tried: names.length - skipped, skipped, results };
 }
 function anyOn(S) { const C = channelsOf(S); return Object.keys(SENDERS).some((k) => C[k] && C[k].on); }
 

@@ -503,7 +503,7 @@ async function flushOutbox(sbFetch, tgt) {   // tgt = A.targetOf(): shared Teleg
   if (box.length) await A.setState(sbFetch, "outbox", keep);
 }
 async function sendSafe(sbFetch, tgt, kind, html) {
-  try { await tgt.send(kind, html); await logRow(sbFetch, kind, html); return true; }
+  try { if (await tgt.send(kind, html)) await logRow(sbFetch, kind, html); return true; }   // 0 = no channel set up to take it: nothing to retry
   catch (e) { const box = (await A.getState(sbFetch, "outbox")) || []; box.push({ kind, html, at: new Date().toISOString() }); await A.setState(sbFetch, "outbox", box.slice(-30)); await logRow(sbFetch, kind + "-failed", html); return false; }
 }
 async function logRow(sbFetch, kind, text) { try { await sbFetch("alert_log", { method: "POST", headers: { prefer: "return=minimal" }, body: JSON.stringify([{ kind, text: String(text).slice(0, 8000) }]) }); } catch (e) {} }
