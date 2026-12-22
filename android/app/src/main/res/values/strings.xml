@@ -3,6 +3,7 @@
     <string name="app_tagline">Your Business. Your Data. Complete Clarity.</string>
     <string name="illustrative_badge">Illustrative data</string>
 
+    <string name="nav_live">Live</string>
     <string name="nav_overview">Overview</string>
     <string name="nav_campaigns">Campaigns</string>
     <string name="nav_leads">Leads</string>
@@ -46,4 +47,5 @@
     <string name="cd_delete">Delete</string>
     <string name="cd_filter">Filter</string>
     <string name="cd_theme_toggle">Toggle dark theme</string>
+    <string name="sample_data_banner">Sample data for a demo company, not your workspace. Your real figures are on the Live tab.</string>
 </resources>

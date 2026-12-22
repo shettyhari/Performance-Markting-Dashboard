@@ -34,6 +34,24 @@ function range(from, to) {
   if (daysIn(from, to) > MAX_DAYS) from = addDays(to, -(MAX_DAYS - 1));
   return { from, to };
 }
+/* lead status → "ql" | "junk" | "other": the dashboard's own rule (app.html classifyStatus / statusKind, same default word lists),
+   so the app and the website agree. Negative words win over buying-intent words; a manual override wins over both. */
+const QL_POS_DEF = ["qualified","interested","details shared","shared details","site visit","visit scheduled","visit done","meeting","discussion scheduled","proposal","negotiation","token","payment","booked","booking","converted","closed won","won","hot","ready to invest","agreement"];
+const QL_NEG_DEF = ["not interested","not qualified","unqualified","disqualified","lost","junk","invalid","wrong","duplicate","spam","fake","not reachable","unreachable","no response","dnd","rejected","cold","dead","not eligible","below budget","low budget","no budget","not connected"];
+function statusKinder(S) {
+  S = S || {}; const ov = S.qlOverride || {}, memo = new Map();
+  const words = (a, d) => (Array.isArray(a) ? a : d).map((w) => (w ? String(w).toLowerCase() : "")).filter(Boolean);
+  const pos = words(S.qlPos, QL_POS_DEF), neg = words(S.qlNeg, QL_NEG_DEF), negJunk = Array.isArray(S.qlNeg) && S.qlNeg.length ? neg : QL_NEG_DEF;
+  const exact = new Set((Array.isArray(S.qlStatuses) ? S.qlStatuses : []).map((x) => String(x || "").trim().toLowerCase()).filter(Boolean));
+  const hit = (list, l, ln) => list.some((w) => l.indexOf(w) >= 0 || ln.indexOf(w.replace(/[-_]+/g, " ")) >= 0);
+  return (status) => {
+    if (!status || status === "(no status)") return "other";
+    const l = String(status).toLowerCase(); if (memo.has(l)) return memo.get(l);
+    const ln = l.replace(/[-_]+/g, " "), o = ov[l];
+    const k = o === "Junk" ? "junk" : o === "QL" ? "ql" : o !== "Not QL" && !hit(neg, l, ln) && (hit(pos, l, ln) || exact.has(l)) ? "ql" : hit(negJunk, l, ln) ? "junk" : "other";
+    memo.set(l, k); return k;
+  };
+}
 function brander(S) {
   const kws = (S.keywords || []).filter((k) => k && k[0] && k[1]).map((k) => [String(k[0]).toLowerCase(), k[1]]);
   return (t) => { const s = String(t || "").toLowerCase(); if (!s) return "Unmapped"; for (const k of kws) if (s.indexOf(k[0]) >= 0) return k[1]; return "Unmapped"; };
@@ -99,9 +117,9 @@ async function crmLeads(from, to, extra) {
 }
 
 /* brand and campaign numbers with the dashboard's definitions */
-function newAcc(k) { return { key: k, spend: 0, metaLeads: 0, imp: 0, clicks: 0, crm: 0, ql: 0, won: 0 }; }
+function newAcc(k) { return { key: k, spend: 0, metaLeads: 0, imp: 0, clicks: 0, crm: 0, ql: 0, junk: 0, won: 0 }; }
 function finish(o, S, wonOn) {
-  o.cpl = div(o.spend, o.metaLeads); o.cpql = div(o.spend, o.ql); o.qlRate = div(o.ql, o.crm);
+  o.cpl = div(o.spend, o.metaLeads); o.cpql = div(o.spend, o.ql); o.qlRate = div(o.ql, o.crm); o.junkRate = div(o.junk, o.crm);
   o.ctr = div(o.clicks, o.imp); o.cpc = div(o.spend, o.clicks); o.cpm = isNum(div(o.spend, o.imp)) ? div(o.spend, o.imp) * 1000 : null;
   if (!wonOn) { o.won = null; o.saleRate = null; o.costPerSale = null; o.estRevenue = null; o.estRoas = null; return o; }
   o.saleRate = div(o.won, o.crm); o.costPerSale = div(o.spend, o.won);
@@ -113,7 +131,8 @@ function round(o) { const r = {}; Object.keys(o).forEach((k) => { const v = o[k]
 async function performance(S, opt) {
   const R = range(opt.from, opt.to), brandOf = brander(S), W = wonSet(S), wonOn = W.size > 0;
   const excl = new Set((S.excludedCampaigns || []).map(lc));
-  const [meta, leads] = await Promise.all([metaRows(R.from, R.to), crmLeads(R.from, R.to)]);
+  const [meta, leads] = opt.pre ? [opt.pre.meta, opt.pre.leads] : await Promise.all([metaRows(R.from, R.to), crmLeads(R.from, R.to)]);
+  const kind = statusKinder(S);
   const listed = (S.brands || []).slice(), isListed = (b) => listed.indexOf(b) >= 0;
   const campBrand = {};
   const by = {}, camps = {};
@@ -130,13 +149,14 @@ async function performance(S, opt) {
     if (opt.brand && opt.brand !== b) return;
     const w = isWon(L.status, W), targets = [get(by, b)];
     if (L.campaign) { const c = get(camps, b + "|" + L.campaign); c.brand = b; c.campaign = L.campaign; targets.push(c); }
-    targets.forEach((o) => { o.crm++; if (L.is_ql) o.ql++; if (w) { o.won++; const v = dealValue(S, b); if (v === null) o.revMissing = true; else o.rev = (o.rev || 0) + v; } });
+    const junk = !L.is_ql && kind(L.status) === "junk";
+    targets.forEach((o) => { o.crm++; if (L.is_ql) o.ql++; if (junk) o.junk++; if (w) { o.won++; const v = dealValue(S, b); if (v === null) o.revMissing = true; else o.rev = (o.rev || 0) + v; } });
   });
   const valueOn = Object.keys(S.dealValue || {}).some((b) => dealValue(S, b) !== null);
   const fin = (o) => { o.estRevenue = valueOn && wonOn ? (o.won === 0 ? 0 : o.revMissing ? null : o.rev || 0) : null; delete o.rev; delete o.revMissing; return round(finish(o, S, wonOn)); };
   const brands = listed.map((b) => fin(Object.assign(by[b] || newAcc(b), { brand: b })));
   const total = newAcc("TOTAL"); let revOk = true, rev = 0;
-  brands.forEach((o) => { ["spend", "metaLeads", "imp", "clicks", "crm", "ql"].forEach((k) => { total[k] += o[k] || 0; }); if (wonOn) total.won += o.won || 0;
+  brands.forEach((o) => { ["spend", "metaLeads", "imp", "clicks", "crm", "ql", "junk"].forEach((k) => { total[k] += o[k] || 0; }); if (wonOn) total.won += o.won || 0;
     if (isNum(o.estRevenue)) rev += o.estRevenue; else if (o.won) revOk = false; });
   total.estRevenue = valueOn && wonOn && revOk ? rev : null;
   const totalRow = round(finish(Object.assign(total, { brand: "TOTAL (listed brands)" }), S, wonOn));
@@ -305,16 +325,43 @@ async function trend(S, opt) {
   const keyOf = (d) => gran === "month" ? d.slice(0, 7) : gran === "week" ? addDays(d, -((new Date(d + "T00:00:00Z").getUTCDay() + 6) % 7)) : d;
   const brandOf = brander(S), W = wonSet(S), excl = new Set((S.excludedCampaigns || []).map(lc));
   const listed = new Set(S.brands || []);
-  const [meta, leads] = await Promise.all([metaRows(R.from, R.to), crmLeads(R.from, R.to)]);
+  const [meta, leads] = opt.pre ? [opt.pre.meta, opt.pre.leads] : await Promise.all([metaRows(R.from, R.to), crmLeads(R.from, R.to)]);
+  const kind = statusKinder(S);
   const by = {}, campBrand = {}, get = (k) => by[k] || (by[k] = newAcc(k));
   meta.forEach((r) => { const b = r.brand || brandOf(r.campaign); campBrand[lc(r.campaign)] = b; if (opt.brand ? b !== opt.brand : !listed.has(b)) return;
     const o = get(keyOf(r.day)); o.spend += Number(r.spend) || 0; if (isLeadInd(r.result_indicator) && !excl.has(lc(r.campaign))) o.metaLeads += Number(r.results) || 0; o.imp += Number(r.impressions) || 0; o.clicks += Number(r.clicks) || 0; });
   leads.forEach((L) => { const b = L.campaign ? (campBrand[lc(L.campaign)] || L.brand || brandOf(L.campaign)) : (L.brand || "No campaign"); if (opt.brand ? b !== opt.brand : !listed.has(b)) return;
-    const o = get(keyOf(String(L.created_on).slice(0, 10))); o.crm++; if (L.is_ql) o.ql++; if (isWon(L.status, W)) o.won++; });
+    const o = get(keyOf(String(L.created_on).slice(0, 10))); o.crm++; if (L.is_ql) o.ql++; else if (kind(L.status) === "junk") o.junk++; if (isWon(L.status, W)) o.won++; });
   const total = newAcc("TOTAL");
-  Object.values(by).forEach((o) => ["spend", "metaLeads", "imp", "clicks", "crm", "ql", "won"].forEach((k) => { total[k] += o[k]; }));
+  Object.values(by).forEach((o) => ["spend", "metaLeads", "imp", "clicks", "crm", "ql", "junk", "won"].forEach((k) => { total[k] += o[k]; }));
   const rows = Object.keys(by).sort().map((k) => round(finish(Object.assign(by[k], { period: k, estRevenue: null }), S, W.size > 0)));
   return { from: R.from, to: R.to, granularity: gran, brand: opt.brand || "All listed brands", rows, total: round(finish(Object.assign(total, { estRevenue: null }), S, W.size > 0)) };
+}
+
+/* ---------- the Android app: one call with everything its dashboard shows ----------
+   Meta / CRM rows are read once; qualified and junk come from each lead's status with the dashboard's rule (statusKinder), so the
+   phone shows what the website shows. Counts and names of brands / campaigns / statuses only: no lead names, phones or emails. */
+async function mobile(S, opt) {
+  const days = Math.round(Number(opt.days) || 0);   // "last N days" in the workspace's time zone (the phone's own date may differ)
+  const R = days > 0 && !opt.from ? range(addDays(istDay(0), -(Math.min(MAX_DAYS, days) - 1)), istDay(0)) : range(opt.from, opt.to), kind = statusKinder(S);
+  const [meta, leads, ups] = await Promise.all([metaRows(R.from, R.to), crmLeads(R.from, R.to),
+    sbFetch("uploads?select=meta_files,crm_file,uploaded_at&order=uploaded_at.desc&limit=40").catch(() => [])]);
+  leads.forEach((L) => { L.is_ql = kind(L.status) === "ql"; });
+  const pre = { meta, leads }, base = { from: R.from, to: R.to, brand: opt.brand || "", pre };
+  const [P, T] = await Promise.all([performance(S, base), trend(S, Object.assign({ granularity: "day" }, base))]);
+  /* status breakdown for the same leads the totals count (listed brands, or the chosen brand) */
+  const brandOf = brander(S), campBrand = {}, listed = new Set(S.brands || []), st = {};
+  meta.forEach((r) => { campBrand[lc(r.campaign)] = r.brand || brandOf(r.campaign); });
+  leads.forEach((L) => { const b = L.campaign ? (campBrand[lc(L.campaign)] || L.brand || brandOf(L.campaign)) : (L.brand || "No campaign");
+    if (opt.brand ? b !== opt.brand : !listed.has(b)) return; const s = clean(L.status) || "(no status)"; st[s] = (st[s] || 0) + 1; });
+  const statuses = Object.keys(st).map((s) => ({ status: s, n: st[s], kind: kind(s) })).sort((a, b) => b.n - a.n);
+  let metaSync = null, crmSync = null;
+  (ups || []).forEach((u) => { const m = Array.isArray(u.meta_files) ? u.meta_files.join(" ") : String(u.meta_files || "");
+    if (!metaSync && /meta api/i.test(m)) metaSync = u.uploaded_at; if (!crmSync && /crm api/i.test(String(u.crm_file || ""))) crmSync = u.uploaded_at; });
+  return { from: R.from, to: R.to, maxDays: MAX_DAYS, brand: opt.brand || "", listedBrands: (S.brands || []).slice(), salesConfigured: P.salesConfigured,
+    total: P.total, brands: P.brands, outsideListedBrands: P.outsideListedBrands, campaigns: P.campaigns.filter((c) => c.spend > 0 || c.crm > 0).sort((a, b) => b.spend - a.spend || b.crm - a.crm),
+    trend: T.rows, statuses: statuses.slice(0, 40), lastSync: { meta: metaSync, crm: crmSync },
+    definitions: DEFINITIONS + " Junk = not-qualified statuses (Settings › QL statuses). Qualified and junk follow each lead's current status." };
 }
 
 async function signalHealth(S, days) {
@@ -373,4 +420,4 @@ async function signalHealth(S, days) {
 
 module.exports = { DAY_RE, send, same, sbFetch, sbAll, cronAllowed, orgFromApiKey, loadSettings, clean, lc, sha, phone10, phHash, emHash, isNum, div,
   istDay, addDays, istToMs, range, brander, wonSet, isWon, dealValue, channelOf, channelOfLead, AI_NAMES, MODELS, crmLeads, metaRows, performance, attribution, journey, journeys,
-  findLeads, trend, signalHealth, DEFINITIONS, inList, inChunks, credits };
+  findLeads, trend, mobile, statusKinder, signalHealth, DEFINITIONS, inList, inChunks, credits };

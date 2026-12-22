@@ -2,6 +2,9 @@
 
 Native Android rewrite of **Qlarity** — a marketing analytics, lead quality, attribution, and performance marketing dashboard built with **Kotlin**, **Jetpack Compose**, **Material 3**, **Navigation Compose**, and **Room**.
 
+## Live workspace data
+The **Live** tab (first tab) shows your real Qlarity workspace: sign in with your www.getqlarity.online login, pick a workspace, and see Meta spend, Meta leads, CRM leads, qualified and junk (green / red bars), CPL, CPQL, brands, campaigns, a day-by-day trend and CRM statuses for today, 7, 30 or 90 days, per brand. Numbers come from the website's server (`/api/suite?op=mobile`) with the website's definitions; the sign-in stays on the phone. The other tabs below still use the built-in sample data and show a banner saying so.
+
 ## Features Ported
 - **Overview**: Executive summary banner, 8 KPI tiles (est. revenue, marketing spend, Meta/Google leads, qualified leads, CPL, CPQL, est. ROAS, cost per sale), 6-month revenue vs. spend trend chart, channel performance breakdown, brand summary with grouped bar chart, separate Meta purchases metric, and qualification by account & campaign.
 - **Campaigns & Ads**: Search, channel filters, campaign-level metrics (CPL, CPQL, CTR, CPC, impressions), add new ad rows, exclude/include results while keeping spend, and delete rows.

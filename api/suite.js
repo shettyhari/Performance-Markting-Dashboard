@@ -1,6 +1,6 @@
 // Attribution suite endpoint (one Vercel function for all of it, to stay within the plan's function limit).
 // Members (sign-in token + x-org-id header, same rule as the database):
-//   GET  ?op=perf|attribution|trend&from=&to=&brand=[&model=&by=&granularity=]   · ?op=journey&id=   · ?op=find&q=
+//   GET  ?op=perf|attribution|trend|mobile&from=&to=&brand=[&model=&by=&granularity=]   (mobile = the Android app's dashboard in one call)   · ?op=journey&id=   · ?op=find&q=
 //   GET  ?op=capi-status[&days=7] · ?op=audiences-status · ?op=tracking-status[&days=7] · ?op=signal-health[&days=30]
 //   POST ?op=capi-run · ?op=audiences-run   (admins / editors)       POST ?op=ask {question, history, context}
 //   POST ?op=ai-models {provider} · ?op=ai-test   (workspace owners: Settings › AI)
@@ -69,11 +69,13 @@ module.exports = D.logged("suite", async function handler(req, res) {
     return await D.withOrg(me.org, async () => {
       const canRun = me.role === "admin" || me.role === "editor";
       const S = await D.orgSettings(), q = req.query || {};
-      const opt = { from: q.from, to: q.to, brand: q.brand || "", model: q.model, by: q.by, granularity: q.granularity };
+      const opt = { from: q.from, to: q.to, days: q.days, brand: q.brand || "", model: q.model, by: q.by, granularity: q.granularity };
       switch (op) {
         case "perf": return D.send(res, 200, await U.performance(S, opt));
         case "attribution": return D.send(res, 200, await U.attribution(S, opt));
         case "trend": return D.send(res, 200, await U.trend(S, opt));
+        case "mobile": return D.send(res, 200, Object.assign({ workspace: { name: D.orgName(), currency: D.currency(), crm: D.crm(), role: me.role, plan: me.plan.label, readOnly: !!me.plan.expired } },
+          await U.mobile(S, opt)), { "cache-control": "private, no-store" });
         case "journey": { const j = await U.journey(S, String(q.id || "")); return j ? D.send(res, 200, j) : D.send(res, 404, { error: "No lead with that id." }); }
         case "find": return D.send(res, 200, { leads: await U.findLeads(q.q) });
         case "capi-status": return D.send(res, 200, await require("./_capi").status(S, Math.min(90, +q.days || 7)));

@@ -377,6 +377,19 @@ test("Meta leads: the dashboard and the database agree (form / WhatsApp website 
   }
 });
 
+test("qualified / junk: the server (Android app) classifies statuses exactly like the dashboard", () => {
+  const ctx = fromApp(["QL_POS_DEF", "QL_NEG_DEF", "classifyStatus", "statusKind"]);
+  const { statusKinder } = require("../api/_suite");
+  const statuses = ["Interested", "Not Interested", "Site Visit Done", "Junk", "New Lead", "Fresh", "Attempt 1", "Not-Connected", "Booked", "Lost - Low Budget",
+    "Call back", "Hot lead", "DND", "Wrong Number", "Qualified", "Unqualified", "(no status)", "", "Token Paid", "Follow up", "RNR"];
+  const settings = [{}, { qlPos: ["follow up"], qlNeg: ["rnr"] }, { qlNeg: [] }, { qlOverride: { "new lead": "QL", "interested": "Not QL", "fresh": "Junk" } },
+    { qlStatuses: ["Attempt 1"] }, { qlPos: [], qlNeg: ["wrong"], qlStatuses: ["Call back"] }];
+  for (const S of settings) {
+    const k = statusKinder(S);
+    for (const st of statuses) assert.strictEqual(k(st), ctx.statusKind(st, S), JSON.stringify(S) + " · " + st);
+  }
+});
+
 test("website leads: utm_campaign fills an empty campaign (dashboard upload and server sync); the CRM's campaign wins", async () => {
   const ctx = fromApp(["blank", "clean", "findCol", "UTM_CAMPAIGN_COLS", "crmUtmFill", "findHeaderRow"]);
   const S = { cols: { crm: { id: "Lead id", campaign: "Facebook Campaign Name" } } };

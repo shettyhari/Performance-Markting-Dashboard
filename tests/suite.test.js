@@ -76,6 +76,24 @@ test("sales: N/A until a status is ticked; with values, est. revenue and ROAS; a
   assert.strictEqual(car.won, 0); assert.strictEqual(car.estRevenue, 0, "0 sales with values configured = 0 revenue");
   assert.strictEqual(P.total.estRevenue, 50000);
 });
+test("mobile (Android app): totals, junk and statuses for the listed brands; QL from the status rule; no personal data", async () => {
+  global.fetch = fakeFetch(S0);
+  const M = await U.mobile(S0, { from: d(-7), to: d(0) });
+  assert.strictEqual(M.total.spend, 3100); assert.strictEqual(M.total.crm, 4); assert.strictEqual(M.total.ql, 2); assert.strictEqual(M.total.junk, 1);
+  assert.strictEqual(M.total.junkRate, 0.25);
+  const coastal = M.brands.filter((b) => b.brand === "Coastal")[0]; assert.strictEqual(coastal.junk, 1, "Not interested = junk");
+  const nl = M.campaigns.filter((c) => c.campaign === "Nexus | Leads")[0]; assert.strictEqual(nl.ql, 2); assert.strictEqual(nl.junk, 0); assert.strictEqual(nl.cpql, 1000);
+  assert.deepStrictEqual(M.statuses.map((x) => x.kind).sort(), ["junk", "other", "ql", "ql"]);
+  assert.strictEqual(M.trend.reduce((s, r) => s + r.crm, 0), 4, "daily trend adds up to the total");
+  assert.ok(!/98765|9000000|a@x\.com/.test(JSON.stringify(M)), "no phones or emails");
+  const S2 = Object.assign({}, S0, { qlOverride: { "new lead": "QL" } });
+  global.fetch = fakeFetch(S2);
+  assert.strictEqual((await U.mobile(S2, { from: d(-7), to: d(0) })).total.ql, 3, "a status ticked as QL now counts, whatever is_ql says");
+  const one = await U.mobile(S0, { from: d(-7), to: d(0), brand: "Coastal" });
+  const wk = await U.mobile(S0, { days: 7 }); assert.strictEqual(wk.to, d(0)); assert.strictEqual(wk.from, d(-6), "last 7 days in workspace time");
+  assert.strictEqual((await U.mobile(S0, { days: 400 })).from, d(-91), "capped at 92 days");
+  assert.strictEqual(one.total.crm, 1); assert.deepStrictEqual(one.statuses.map((x) => x.status), ["Not interested"]);
+});
 test("channels: click ids, AI engines, search, social, email, direct", () => {
   assert.strictEqual(U.channelOf({ fbclid: "x" }), "Meta Ads");
   assert.strictEqual(U.channelOf({ gclid: "x" }), "Google Ads");

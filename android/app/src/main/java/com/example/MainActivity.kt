@@ -7,6 +7,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -24,6 +26,8 @@ import androidx.compose.material.icons.filled.AutoGraph
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.FilterAlt
+import androidx.compose.material.icons.filled.Insights
+import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.AutoGraph
 import androidx.compose.material.icons.outlined.Campaign
@@ -72,7 +76,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import com.example.ui.LiveViewModel
 import com.example.ui.MainViewModel
+import com.example.ui.screens.LiveScreen
 import com.example.ui.screens.AskQlaritySheet
 import com.example.ui.screens.CampaignsScreen
 import com.example.ui.screens.LeadsScreen
@@ -85,6 +91,7 @@ import com.example.ui.theme.Navy
 import com.example.ui.theme.QlarityTheme
 import kotlinx.serialization.Serializable
 
+@Serializable data object LiveRoute
 @Serializable data object OverviewRoute
 @Serializable data object CampaignsRoute
 @Serializable data object LeadsRoute
@@ -100,6 +107,7 @@ private data class NavItem(
 )
 
 private val NAV_ITEMS = listOf(
+    NavItem(LiveRoute, R.string.nav_live, Icons.Filled.Insights, Icons.Outlined.Insights, "nav_live"),
     NavItem(OverviewRoute, R.string.nav_overview, Icons.Filled.Dashboard, Icons.Outlined.Dashboard, "nav_overview"),
     NavItem(CampaignsRoute, R.string.nav_campaigns, Icons.Filled.Campaign, Icons.Outlined.Campaign, "nav_campaigns"),
     NavItem(LeadsRoute, R.string.nav_leads, Icons.Filled.FilterAlt, Icons.Outlined.FilterAlt, "nav_leads"),
@@ -143,6 +151,8 @@ private fun QlarityShell(
     val backStack by navController.currentBackStackEntryAsState()
     val currentDest = backStack?.destination
     val snackbarHostState = remember { SnackbarHostState() }
+    val liveVm: LiveViewModel = viewModel()
+    val liveState by liveVm.state.collectAsStateWithLifecycle()
     var showAskSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(uiState.userMessage) {
@@ -204,6 +214,7 @@ private fun QlarityShell(
                 NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                     NAV_ITEMS.forEach { item ->
                         val selected = when (item.route) {
+                            is LiveRoute -> currentDest?.hasRoute<LiveRoute>() == true
                             is OverviewRoute -> currentDest?.hasRoute<OverviewRoute>() == true
                             is CampaignsRoute -> currentDest?.hasRoute<CampaignsRoute>() == true
                             is LeadsRoute -> currentDest?.hasRoute<LeadsRoute>() == true
@@ -215,7 +226,7 @@ private fun QlarityShell(
                             selected = selected,
                             onClick = {
                                 navController.navigate(item.route) {
-                                    popUpTo(OverviewRoute) { saveState = true }
+                                    popUpTo(LiveRoute) { saveState = true }
                                     launchSingleTop = true
                                     restoreState = true
                                 }
@@ -227,6 +238,7 @@ private fun QlarityShell(
                                 )
                             },
                             label = { Text(stringResource(item.labelRes)) },
+                            alwaysShowLabel = false,
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = MaterialTheme.colorScheme.primary,
                                 indicatorColor = Amber.copy(alpha = 0.25f)
@@ -250,6 +262,7 @@ private fun QlarityShell(
                 ) {
                     NAV_ITEMS.forEach { item ->
                         val selected = when (item.route) {
+                            is LiveRoute -> currentDest?.hasRoute<LiveRoute>() == true
                             is OverviewRoute -> currentDest?.hasRoute<OverviewRoute>() == true
                             is CampaignsRoute -> currentDest?.hasRoute<CampaignsRoute>() == true
                             is LeadsRoute -> currentDest?.hasRoute<LeadsRoute>() == true
@@ -261,7 +274,7 @@ private fun QlarityShell(
                             selected = selected,
                             onClick = {
                                 navController.navigate(item.route) {
-                                    popUpTo(OverviewRoute) { saveState = true }
+                                    popUpTo(LiveRoute) { saveState = true }
                                     launchSingleTop = true
                                     restoreState = true
                                 }
@@ -289,11 +302,25 @@ private fun QlarityShell(
                         CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                     }
                 } else {
+                  Column(modifier = Modifier.widthIn(max = 860.dp).fillMaxHeight()) {
+                    if (currentDest != null && !currentDest.hasRoute<LiveRoute>()) SampleDataBanner()
                     NavHost(
                         navController = navController,
-                        startDestination = OverviewRoute,
-                        modifier = Modifier.widthIn(max = 860.dp)
+                        startDestination = LiveRoute,
+                        modifier = Modifier.weight(1f)
                     ) {
+                        composable<LiveRoute> {
+                            LiveScreen(
+                                state = liveState,
+                                onSignIn = liveVm::signIn,
+                                onPickWorkspace = liveVm::pickWorkspace,
+                                onChangeWorkspace = liveVm::changeWorkspace,
+                                onSelectRange = liveVm::selectRange,
+                                onSelectBrand = liveVm::selectBrand,
+                                onRefresh = liveVm::refresh,
+                                onSignOut = liveVm::signOut
+                            )
+                        }
                         composable<OverviewRoute> {
                             OverviewScreen(
                                 uiState = uiState,
@@ -302,7 +329,7 @@ private fun QlarityShell(
                                 onOpenAskQlarity = { showAskSheet = true },
                                 onOpenAlerts = {
                                     navController.navigate(SuiteRoute(tab = SuiteTab.ALERTS.name)) {
-                                        popUpTo(OverviewRoute) { saveState = true }
+                                        popUpTo(LiveRoute) { saveState = true }
                                         launchSingleTop = true
                                     }
                                 }
@@ -352,6 +379,7 @@ private fun QlarityShell(
                             )
                         }
                     }
+                  }
                 }
             }
         }
@@ -371,4 +399,18 @@ private fun QlarityShell(
             onDismiss = { showAskSheet = false }
         )
     }
+}
+
+/** The other tabs still run on the app's built-in sample data; say so, so nobody reads them as the workspace's figures. */
+@Composable
+private fun SampleDataBanner() {
+    Text(
+        text = stringResource(R.string.sample_data_banner),
+        style = MaterialTheme.typography.labelMedium,
+        color = Navy,
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Amber.copy(alpha = 0.35f))
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+    )
 }
