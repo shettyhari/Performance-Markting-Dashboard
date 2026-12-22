@@ -13,7 +13,7 @@ import java.net.URLEncoder
  * Live workspace data from the Qlarity website (same server, sign-in and numbers as www.getqlarity.online/app):
  *   POST /api/auth?op=login            {email, password} → {token, user}
  *   GET  /api/config                   → {apiUrl}  (the database API)
- *   POST <apiUrl>/rpc/my_orgs          → the workspaces this login belongs to
+ *   POST <apiUrl>/rest/v1/rpc/my_orgs          → the workspaces this login belongs to
  *   GET  /api/suite?op=mobile&days=…   → the dashboard for one workspace (header x-org-id)
  * Only counts and names of brands, campaigns and statuses come back: no lead names, phones or emails.
  */
@@ -126,7 +126,7 @@ class QlarityLiveApi(private val baseUrl: String = QLARITY_BASE_URL) {
             apiUrl = url
             url
         }
-        val arr = request("$api/rpc/my_orgs", "POST", "{}", mapOf("authorization" to "Bearer $token")) as? JSONArray
+        val arr = request("$api/rest/v1/rpc/my_orgs", "POST", "{}", mapOf("authorization" to "Bearer $token")) as? JSONArray
             ?: return emptyList()
         return (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
