@@ -11,3 +11,15 @@
 /README.md
 /server.js
 android/
+# Android build files Google AI Studio keeps at the root (it builds android/app from here): never on the website
+/.gradle/
+/gradle/
+/build.gradle.kts
+/settings.gradle.kts
+/gradle.properties
+/gradlew
+/gradlew.bat
+/local.properties
+/metadata.json
+/app/
+/build/

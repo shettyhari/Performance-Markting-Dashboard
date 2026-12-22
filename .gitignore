@@ -4,3 +4,8 @@ node_modules/
 .env
 .env*.local
 .local-pgdata/
+# Android / Gradle build output and caches (root build from Google AI Studio, and android/)
+.gradle/
+/app/build/
+/build/
+local.properties
