@@ -390,7 +390,9 @@ private fun QlarityShell(
                                 onToggleStatusSale = vm::toggleStatusSale,
                                 onCycleStatusKind = vm::cycleStatusKind,
                                 onClearLocalData = vm::clearLocalData,
-                                onGoLive = goLive
+                                onGoLive = goLive,
+                                onSyncWorkspace = liveVm::syncAndCheckUpdate,
+                                onCheckUpdate = liveVm::checkForUpdate
                             )
                         }
                     }

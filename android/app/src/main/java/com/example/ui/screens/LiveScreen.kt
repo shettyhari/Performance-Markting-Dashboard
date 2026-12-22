@@ -45,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -186,6 +187,7 @@ private fun LiveDashboardView(
     onSignOut: () -> Unit
 ) {
     val sem = QlarityThemeExtras.semantic
+    val uriHandler = LocalUriHandler.current
     val d = state.data
     val fmt = remember(d?.currency ?: state.workspace?.currency) { Fmt(d?.currency ?: state.workspace?.currency ?: "INR") }
     var showAllCampaigns by rememberSaveable { mutableStateOf(false) }
@@ -241,6 +243,29 @@ private fun LiveDashboardView(
             return@LazyColumn
         }
         item { SyncLine(d) }
+        if (state.updateAvailable && state.latestRelease?.downloadUrl != null) item {
+            val rel = state.latestRelease
+            QlarityCard(modifier = Modifier.fillMaxWidth(), containerColor = sem.amberSoft) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text("Update available · v${rel.versionName}", style = MaterialTheme.typography.titleSmall, color = sem.amberText)
+                        if (rel.releaseNotes.isNotBlank()) {
+                            Text(rel.releaseNotes, style = MaterialTheme.typography.labelSmall, color = sem.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    Button(
+                        onClick = { uriHandler.openUri(rel.downloadUrl) },
+                        modifier = Modifier.testTag("live_download_update_btn")
+                    ) {
+                        Text("Update")
+                    }
+                }
+            }
+        }
         if (d.readOnly) item {
             Text("This workspace's plan has ended: figures are read-only.", color = sem.warn, style = MaterialTheme.typography.bodySmall)
         }

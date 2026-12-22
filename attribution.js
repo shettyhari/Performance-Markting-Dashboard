@@ -807,6 +807,93 @@
     return wrap;
   }
 
+  /* ---------- mobile app (Android APK download & release info) ---------- */
+  var MOB = { loading: false, info: null, err: "" };
+  function mobFmtBytes(n){
+    if (!n || !isFinite(n)) return "";
+    var mb = n / (1024 * 1024);
+    return mb >= 1 ? mb.toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB";
+  }
+  function mobLoad(force){
+    if (MOB.loading || (MOB.info && !force)) return;
+    MOB.loading = true; MOB.err = "";
+    fetch("/api/suite?op=app-version", { cache: "no-store" })
+      .then(function(r){ return r.json().then(function(j){ if (!r.ok) throw new Error(j.error || ("HTTP " + r.status)); return j; }); })
+      .then(function(j){ MOB.info = j; MOB.loading = false; if (state.tab === "settings" && state.setTab === "mobile") render(); })
+      .catch(function(e){ MOB.err = e.message || String(e); MOB.loading = false; if (state.tab === "settings" && state.setTab === "mobile") render(); });
+  }
+  function mobTriggerDownload(info){
+    if (!info || !info.apkAvailable || !info.downloadUrl) return false;
+    var a = document.createElement("a");
+    a.href = info.downloadUrl;
+    a.setAttribute("download", "Qlarity-v" + (info.versionName || "latest") + ".apk");
+    a.rel = "noopener";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    toast("Downloading " + (info.appName || "Qlarity") + " Android APK (v" + (info.versionName || "latest") + ")…");
+    return true;
+  }
+  function mobOpenSettings(){
+    state.tab = "settings"; state.setTab = "mobile";
+    try { localStorage.setItem("lp-set-tab", "mobile"); } catch (e) {}
+    render(); window.scrollTo(0, 0);
+  }
+  function setMobileApp(h){
+    mobLoad(false);
+    var wrap = el("div", {cls: "set-stack"});
+    var info = MOB.info;
+    var dlCard;
+    if (MOB.loading && !info){
+      dlCard = h.card("Qlarity for Android", "Checking the latest Android release on this server…");
+    } else if (MOB.err && !info){
+      dlCard = h.card("Qlarity for Android", "Could not read release info right now: " + MOB.err,
+        el("button", {cls: "btn ghost", type: "button", onclick: function(){ mobLoad(true); render(); }}, "Retry"));
+    } else if (info){
+      var metaParts = ["Version " + (info.versionName || "1.0") + " (build " + (info.versionCode || 1) + ")"];
+      if (info.fileSizeBytes) metaParts.push(mobFmtBytes(info.fileSizeBytes));
+      if (info.updatedAt) metaParts.push("Updated " + String(info.updatedAt).slice(0, 10));
+      var btns = el("div", {style: "display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:8px"});
+      if (info.apkAvailable && info.downloadUrl){
+        btns.appendChild(el("button", {cls: "btn", type: "button", onclick: function(){ mobTriggerDownload(info); }}, "Download Android APK"));
+      } else {
+        btns.appendChild(el("div", {cls: "banner warn", style: "margin:0;width:100%", text: "No APK is published on this server yet. Set ANDROID_APK_URL (HTTPS link to your release APK) in your hosting environment variables, or place the built file at downloads/qlarity-android.apk."}));
+      }
+      btns.appendChild(el("button", {cls: "btn ghost", type: "button", onclick: function(){ mobLoad(true); render(); }}, "Refresh release info"));
+      var feats = Array.isArray(info.features) && info.features.length
+        ? el("ul", {style: "margin:8px 0 0 18px;padding:0;line-height:1.7"}, info.features.map(function(f){ return el("li", {cls: "small", text: f}); }))
+        : null;
+      dlCard = h.card("Qlarity for Android", metaParts.join(" · "),
+        info.releaseNotes ? el("p", {cls: "small", style: "margin:4px 0 0", text: info.releaseNotes}) : null,
+        feats,
+        btns);
+    } else {
+      dlCard = h.card("Qlarity for Android", "Install the Android app to view live workspace metrics, trends, and Ask Qlarity on your phone.");
+    }
+    wrap.appendChild(dlCard);
+    wrap.appendChild(h.card("Live sync & updates", "How the Android app stays connected to this web dashboard.",
+      el("ul", {style: "margin:4px 0 0 18px;padding:0;line-height:1.7"},
+        el("li", {cls: "small", text: "Sign in on the app's Live tab using your Qlarity web email and password."}),
+        el("li", {cls: "small", text: "Brand lists, CRM definitions, plan features, and ad/CRM totals sync directly from this server — no sample data."}),
+        el("li", {cls: "small", text: "Open Settings › App & Updates inside the Android app anytime to sync new workspace changes and check for newer APK releases."}),
+        el("li", {cls: "small", text: "Only aggregate brand, campaign, and status counts are sent to mobile — never lead names, phones, or emails."}))));
+    return wrap;
+  }
+
+  var apkBtn = document.getElementById("btn-apk");
+  if (apkBtn){
+    apkBtn.addEventListener("click", function(){
+      apkBtn.disabled = true;
+      fetch("/api/suite?op=app-version", { cache: "no-store" })
+        .then(function(r){ return r.json().then(function(j){ if (!r.ok) throw new Error(j.error || ("HTTP " + r.status)); return j; }); })
+        .then(function(j){
+          MOB.info = j; apkBtn.disabled = false;
+          if (!mobTriggerDownload(j)){ mobOpenSettings(); }
+        })
+        .catch(function(){ apkBtn.disabled = false; mobOpenSettings(); });
+    });
+  }
+
   /* ---------- register ---------- */
   SET_TABS.unshift(["workspace", "Workspace", "Your workspace's name, logo, currency, time zone and CRM, the tokens it uses for Meta, Google and CRM, and API keys."]);
   EXTRA_SET.workspace = setWorkspace;
@@ -819,6 +906,8 @@
   EXTRA_SET.growth = setGrowth;
   SET_TABS.splice(SET_TABS.length - 1, 0, ["ai", "AI", "Owners only: which AI provider and model answer Ask Qlarity and write the digest, and their API keys."]);
   EXTRA_SET.ai = setAI;
+  SET_TABS.splice(SET_TABS.length - 1, 0, ["mobile", "Mobile app", "Download the Qlarity Android APK, check the latest release notes, and see how mobile sync works."]);
+  EXTRA_SET.mobile = setMobileApp;
   try { var saved = localStorage.getItem("lp-lead-dash-tab"); if (saved && EXTRA_VIEWS[saved]) state.tab = saved; } catch (e) {}
   try { render(); } catch (e) {}
 })();

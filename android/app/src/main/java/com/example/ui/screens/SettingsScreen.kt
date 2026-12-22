@@ -18,9 +18,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -39,11 +43,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.R
 import com.example.data.model.BrandEntity
 import com.example.data.model.StatusConfigEntity
@@ -54,6 +60,8 @@ import com.example.ui.QlarityUiState
 import com.example.ui.components.QlarityCard
 import com.example.ui.components.StatusPill
 import com.example.ui.theme.QlarityThemeExtras
+import java.text.DateFormat
+import java.util.Date
 
 @Composable
 fun SettingsScreen(
@@ -67,9 +75,12 @@ fun SettingsScreen(
     onCycleStatusKind: (StatusConfigEntity) -> Unit,
     onClearLocalData: () -> Unit,
     onGoLive: () -> Unit,
+    onSyncWorkspace: () -> Unit,
+    onCheckUpdate: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val sem = QlarityThemeExtras.semantic
+    val uriHandler = LocalUriHandler.current
     val ws = uiState.workspace
     var wsName by remember(ws.name) { mutableStateOf(ws.name) }
     var crmName by remember(ws.crmName) { mutableStateOf(ws.crmName) }
@@ -199,6 +210,100 @@ fun SettingsScreen(
                             if (isLiveConnected) sem.goodSoft else MaterialTheme.colorScheme.surfaceVariant
                         )
                     }
+                }
+            }
+        }
+
+        // App Updates & Web Sync
+        item {
+            val rel = liveState.latestRelease
+            val lastSyncText = liveState.loadedAtMs?.let {
+                DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it))
+            }
+            QlarityCard {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.SystemUpdate, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(stringResource(R.string.settings_app_updates), style = MaterialTheme.typography.titleMedium)
+                        }
+                        StatusPill(
+                            "v${BuildConfig.VERSION_NAME}",
+                            if (liveState.updateAvailable) sem.amberText else sem.good,
+                            if (liveState.updateAvailable) sem.amberSoft else sem.goodSoft
+                        )
+                    }
+                    Text(
+                        text = "Installed: v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})" +
+                            (lastSyncText?.let { " · Synced $it" } ?: ""),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = sem.muted
+                    )
+                    val feats = liveDash?.features
+                    if (feats != null) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            StatusPill("Live sync", sem.good, sem.goodSoft)
+                            if (feats.salesTracking) StatusPill("Sales", sem.good, sem.goodSoft)
+                            if (feats.aiInsights) StatusPill("AI", sem.good, sem.goodSoft)
+                            if (feats.reportBuilder) StatusPill("Reports", sem.good, sem.goodSoft)
+                        }
+                    }
+                    if (!liveState.updateMessage.isNullOrBlank()) {
+                        Text(
+                            text = liveState.updateMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (liveState.updateAvailable) sem.amberText else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    if (rel != null && rel.releaseNotes.isNotBlank()) {
+                        Text(
+                            text = "Latest release (v${rel.versionName}): ${rel.releaseNotes}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = sem.muted
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Button(
+                            onClick = onSyncWorkspace,
+                            enabled = !liveState.busy,
+                            modifier = Modifier.weight(1f).testTag("settings_sync_web_btn")
+                        ) {
+                            Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(stringResource(R.string.action_sync_web), maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = onCheckUpdate,
+                            enabled = !liveState.checkingUpdate,
+                            modifier = Modifier.weight(1f).testTag("settings_check_update_btn")
+                        ) {
+                            if (liveState.checkingUpdate) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            } else {
+                                Text(stringResource(R.string.action_check_update), maxLines = 1)
+                            }
+                        }
+                    }
+                    if (liveState.updateAvailable && rel?.downloadUrl != null) {
+                        Button(
+                            onClick = { uriHandler.openUri(rel.downloadUrl) },
+                            modifier = Modifier.fillMaxWidth().testTag("settings_download_update_btn")
+                        ) {
+                            Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("${stringResource(R.string.action_download_update)} (v${rel.versionName})")
+                        }
+                    }
+                    Text(
+                        text = "Sync pulls your latest web workspace settings, brands, plan features, and ad/CRM totals. App updates download securely via your browser.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = sem.muted
+                    )
                 }
             }
         }

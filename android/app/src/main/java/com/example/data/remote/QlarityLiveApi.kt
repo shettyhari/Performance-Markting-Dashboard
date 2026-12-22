@@ -61,6 +61,25 @@ data class LiveTrendPoint(
 
 data class LiveStatus(val status: String, val count: Int, val kind: String)
 
+data class LiveFeatures(
+    val liveSync: Boolean = true,
+    val salesTracking: Boolean = false,
+    val aiInsights: Boolean = false,
+    val reportBuilder: Boolean = false
+)
+
+data class AppReleaseInfo(
+    val appName: String,
+    val versionCode: Int,
+    val versionName: String,
+    val apkAvailable: Boolean,
+    val downloadUrl: String?,
+    val fileSizeBytes: Long?,
+    val updatedAt: String?,
+    val releaseNotes: String,
+    val features: List<String>
+)
+
 data class LiveDashboard(
     val workspaceName: String,
     val currency: String,
@@ -81,7 +100,10 @@ data class LiveDashboard(
     val statuses: List<LiveStatus>,
     val lastMetaSync: String?,
     val lastCrmSync: String?,
-    val definitions: String
+    val definitions: String,
+    val serverVersion: String? = null,
+    val serverVersionCode: Int? = null,
+    val features: LiveFeatures? = null
 )
 
 /** Sign-in kept on this phone only (app-private storage), like the website keeps it in the browser. */
@@ -151,9 +173,41 @@ class QlarityLiveApi(private val baseUrl: String = QLARITY_BASE_URL) {
         return parseDashboard(json)
     }
 
+    suspend fun appRelease(): AppReleaseInfo {
+        val o = request("$baseUrl/api/suite?op=app-version", "GET") as? JSONObject
+            ?: throw LiveApiException("Couldn't read update information from Qlarity.")
+        val rawUrl = o.str("downloadUrl").ifBlank { null }
+        val resolvedUrl = when {
+            rawUrl == null -> null
+            rawUrl.startsWith("http://", true) || rawUrl.startsWith("https://", true) -> rawUrl
+            rawUrl.startsWith("/") -> baseUrl.trimEnd('/') + rawUrl
+            else -> null
+        }
+        val size = if (o.has("fileSizeBytes") && !o.isNull("fileSizeBytes")) o.optLong("fileSizeBytes") else null
+        return AppReleaseInfo(
+            appName = o.str("appName").ifBlank { "Qlarity" },
+            versionCode = o.optInt("versionCode", 1),
+            versionName = o.str("versionName").ifBlank { "1.0" },
+            apkAvailable = o.optBoolean("apkAvailable", false),
+            downloadUrl = resolvedUrl,
+            fileSizeBytes = size?.takeIf { it > 0L },
+            updatedAt = o.str("updatedAt").ifBlank { null },
+            releaseNotes = o.str("releaseNotes"),
+            features = o.optJSONArray("features").strings()
+        )
+    }
+
     private fun parseDashboard(o: JSONObject): LiveDashboard {
         val ws = o.optJSONObject("workspace") ?: JSONObject()
         val sync = o.optJSONObject("lastSync") ?: JSONObject()
+        val feat = o.optJSONObject("features")?.let {
+            LiveFeatures(
+                liveSync = it.optBoolean("liveSync", true),
+                salesTracking = it.optBoolean("salesTracking", false),
+                aiInsights = it.optBoolean("aiInsights", false),
+                reportBuilder = it.optBoolean("reportBuilder", false)
+            )
+        }
         return LiveDashboard(
             workspaceName = ws.str("name"),
             currency = ws.str("currency").ifBlank { "INR" },
@@ -185,7 +239,10 @@ class QlarityLiveApi(private val baseUrl: String = QLARITY_BASE_URL) {
             },
             lastMetaSync = sync.str("meta").ifBlank { null },
             lastCrmSync = sync.str("crm").ifBlank { null },
-            definitions = o.str("definitions")
+            definitions = o.str("definitions"),
+            serverVersion = o.str("serverVersion").ifBlank { null },
+            serverVersionCode = if (o.has("serverVersionCode") && !o.isNull("serverVersionCode")) o.optInt("serverVersionCode") else null,
+            features = feat
         )
     }
 

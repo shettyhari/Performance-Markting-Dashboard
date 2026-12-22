@@ -3,6 +3,8 @@ package com.example.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
+import com.example.data.remote.AppReleaseInfo
 import com.example.data.remote.LiveApiException
 import com.example.data.remote.LiveDashboard
 import com.example.data.remote.LiveSessionStore
@@ -36,7 +38,11 @@ data class LiveUiState(
     val range: LiveRange = LiveRange.D30,
     val brand: String? = null,
     val data: LiveDashboard? = null,
-    val loadedAtMs: Long? = null
+    val loadedAtMs: Long? = null,
+    val checkingUpdate: Boolean = false,
+    val latestRelease: AppReleaseInfo? = null,
+    val updateAvailable: Boolean = false,
+    val updateMessage: String? = null
 )
 
 class LiveViewModel(app: Application) : AndroidViewModel(app) {
@@ -125,6 +131,67 @@ class LiveViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun refresh() = load()
+
+    /** Checks the web app server for a newer APK release and its published feature notes. */
+    fun checkForUpdate() {
+        if (_state.value.checkingUpdate) return
+        _state.update { it.copy(checkingUpdate = true, updateMessage = null) }
+        viewModelScope.launch {
+            try {
+                val rel = api.appRelease()
+                val hasNewer = rel.versionCode > BuildConfig.VERSION_CODE && rel.apkAvailable && !rel.downloadUrl.isNullOrBlank()
+                val msg = when {
+                    hasNewer -> "New version v${rel.versionName} (build ${rel.versionCode}) is ready to download."
+                    rel.versionCode > BuildConfig.VERSION_CODE -> "Version v${rel.versionName} is listed on the server, but no APK download link is published yet."
+                    else -> "You're up to date on v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})."
+                }
+                _state.update {
+                    it.copy(
+                        checkingUpdate = false,
+                        latestRelease = rel,
+                        updateAvailable = hasNewer,
+                        updateMessage = msg
+                    )
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                _state.update {
+                    it.copy(
+                        checkingUpdate = false,
+                        updateMessage = (e as? LiveApiException)?.message ?: "Couldn't check for updates right now."
+                    )
+                }
+            }
+        }
+    }
+
+    /** Re-syncs workspaces, live metrics, and server feature flags with the web app, then checks for app updates. */
+    fun syncAndCheckUpdate() {
+        val token = store.token
+        if (token != null) {
+            _state.update { it.copy(busy = true, error = null) }
+            viewModelScope.launch {
+                try {
+                    val list = api.workspaces(token)
+                    val currentId = _state.value.workspace?.id ?: store.workspaceId
+                    val active = list.firstOrNull { it.id == currentId } ?: list.singleOrNull()
+                    _state.update {
+                        it.copy(
+                            workspaces = list,
+                            workspace = active,
+                            phase = if (active != null) LivePhase.READY else LivePhase.PICK_WORKSPACE,
+                            busy = false
+                        )
+                    }
+                    if (active != null) load()
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    handle(e as? LiveApiException ?: LiveApiException("Couldn't sync with Qlarity. Try again."))
+                }
+            }
+        }
+        checkForUpdate()
+    }
 
     fun dismissError() = _state.update { it.copy(error = null) }
 

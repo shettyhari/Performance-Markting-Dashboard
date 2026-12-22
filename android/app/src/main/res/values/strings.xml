@@ -35,6 +35,10 @@
     <string name="settings_integrations">Integrations &amp; sync</string>
     <string name="settings_plan">Plan &amp; usage</string>
     <string name="settings_clear_local">Clear local data</string>
+    <string name="settings_app_updates">App &amp; updates</string>
+    <string name="action_sync_web">Sync web</string>
+    <string name="action_check_update">Check update</string>
+    <string name="action_download_update">Download update</string>
 
     <string name="empty_go_live">Go to Live tab</string>
     <string name="live_badge">Live</string>

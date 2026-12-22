@@ -5,12 +5,81 @@
 //   POST ?op=capi-run · ?op=audiences-run   (admins / editors)       POST ?op=ask {question, history, context}
 //   POST ?op=ai-models {provider} · ?op=ai-test   (workspace owners: Settings › AI)
 // Scheduler (pg_cron Vault key or CRON_SECRET), once per workspace:  POST ?op=cron&mode=capi|audiences|digest&org=<id>
+//   GET  ?op=app-version · ?op=apk   (public: Android app release info & APK download)
 // Machine access (a workspace API key):  /api/mcp (MCP server)  ·  GET ?op=ext&from=&to= (Chrome extension)
+const fs = require("fs");
+const path = require("path");
 const D = require("./_db");
 const U = require("./_suite");
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "GET, POST, OPTIONS" };
 const body = (req) => { let b = req.body; if (typeof b === "string") { try { b = JSON.parse(b); } catch (e) { b = {}; } } return b || {}; };
+
+const DEFAULT_ANDROID_VERSION_CODE = 2;
+const DEFAULT_ANDROID_VERSION_NAME = "1.1";
+const DEFAULT_ANDROID_RELEASE_NOTES = "Live workspace sync, real-time analytics without sample data, Ask Qlarity AI insights, and in-app update checking.";
+const DEFAULT_ANDROID_FEATURES = ["Live workspace sync", "Real-time KPIs & trends", "Ask Qlarity AI insights", "In-app update check"];
+
+function findLocalApk() {
+  const candidates = [
+    path.join(process.cwd(), "downloads", "qlarity-android.apk"),
+    path.join(process.cwd(), "app", "build", "outputs", "apk", "debug", "app-debug.apk"),
+    path.join(process.cwd(), ".build-outputs", "app-debug.apk")
+  ];
+  for (const p of candidates) {
+    try {
+      const st = fs.statSync(p);
+      if (st.isFile() && st.size > 0) return { filePath: p, size: st.size, mtime: st.mtime.toISOString() };
+    } catch (e) {}
+  }
+  return null;
+}
+
+function appReleaseInfo() {
+  const codeRaw = parseInt(process.env.ANDROID_VERSION_CODE || "", 10);
+  const versionCode = isFinite(codeRaw) && codeRaw > 0 ? codeRaw : DEFAULT_ANDROID_VERSION_CODE;
+  const versionName = String(process.env.ANDROID_VERSION_NAME || DEFAULT_ANDROID_VERSION_NAME).trim() || DEFAULT_ANDROID_VERSION_NAME;
+  const envUrl = String(process.env.ANDROID_APK_URL || "").trim();
+  const validEnvUrl = /^https?:\/\/\S+$/i.test(envUrl) ? envUrl : "";
+  const local = validEnvUrl ? null : findLocalApk();
+  const apkAvailable = !!(validEnvUrl || local);
+  const releaseNotes = String(process.env.ANDROID_RELEASE_NOTES || DEFAULT_ANDROID_RELEASE_NOTES).trim();
+  return {
+    appName: process.env.APP_NAME || "Qlarity",
+    versionCode,
+    versionName,
+    apkAvailable,
+    downloadUrl: validEnvUrl ? validEnvUrl : (local ? "/api/suite?op=apk" : null),
+    source: validEnvUrl ? "external" : (local ? "local" : "none"),
+    fileSizeBytes: local ? local.size : null,
+    updatedAt: local ? local.mtime : null,
+    releaseNotes,
+    features: DEFAULT_ANDROID_FEATURES
+  };
+}
+
+function serveApk(req, res) {
+  const envUrl = String(process.env.ANDROID_APK_URL || "").trim();
+  if (/^https?:\/\/\S+$/i.test(envUrl)) {
+    res.statusCode = 302;
+    res.setHeader("location", envUrl);
+    res.setHeader("cache-control", "no-store");
+    return res.end();
+  }
+  const local = findLocalApk();
+  if (!local) {
+    return D.send(res, 404, { error: "No APK file is published on this server yet. Set ANDROID_APK_URL in Vercel or place a release build at downloads/qlarity-android.apk." });
+  }
+  const info = appReleaseInfo();
+  const safeVer = info.versionName.replace(/[^a-zA-Z0-9._-]/g, "");
+  res.statusCode = 200;
+  res.setHeader("content-type", "application/vnd.android.package-archive");
+  res.setHeader("content-disposition", 'attachment; filename="Qlarity-v' + (safeVer || "latest") + '.apk"');
+  res.setHeader("content-length", String(local.size));
+  res.setHeader("cache-control", "no-store");
+  if (req.method === "HEAD") return res.end();
+  fs.createReadStream(local.filePath).pipe(res);
+}
 
 async function cron(req, res, mode) {
   if (!(await D.cronAllowed(req))) return D.send(res, 401, { error: "Not allowed" });
@@ -63,6 +132,8 @@ module.exports = D.logged("suite", async function handler(req, res) {
     if (op === "cron") return await cron(req, res, String(req.query.mode || ""));
     if (op === "mcp") return await require("./_mcp").handle(req, res);
     if (op === "ext") return await ext(req, res);
+    if (op === "app-version") return D.send(res, 200, appReleaseInfo(), Object.assign({ "cache-control": "no-store" }, CORS));
+    if (op === "apk") return serveApk(req, res);
 
     const me = await D.auth(req);
     if (me.error) return D.send(res, me.status, { error: me.error });
@@ -74,8 +145,21 @@ module.exports = D.logged("suite", async function handler(req, res) {
         case "perf": return D.send(res, 200, await U.performance(S, opt));
         case "attribution": return D.send(res, 200, await U.attribution(S, opt));
         case "trend": return D.send(res, 200, await U.trend(S, opt));
-        case "mobile": return D.send(res, 200, Object.assign({ workspace: { name: D.orgName(), currency: D.currency(), crm: D.crm(), role: me.role, plan: me.plan.label, readOnly: !!me.plan.expired } },
-          await U.mobile(S, opt)), { "cache-control": "private, no-store" });
+        case "mobile": {
+          const rel = appReleaseInfo();
+          const mob = await U.mobile(S, opt);
+          return D.send(res, 200, Object.assign({
+            workspace: { name: D.orgName(), currency: D.currency(), crm: D.crm(), role: me.role, plan: me.plan.label, readOnly: !!me.plan.expired },
+            serverVersion: rel.versionName,
+            serverVersionCode: rel.versionCode,
+            features: {
+              liveSync: true,
+              salesTracking: !!mob.salesConfigured,
+              aiInsights: !!me.plan.limits.ai,
+              reportBuilder: !!me.plan.limits.builder
+            }
+          }, mob), { "cache-control": "private, no-store" });
+        }
         case "journey": { const j = await U.journey(S, String(q.id || "")); return j ? D.send(res, 200, j) : D.send(res, 404, { error: "No lead with that id." }); }
         case "find": return D.send(res, 200, { leads: await U.findLeads(q.q) });
         case "capi-status": return D.send(res, 200, await require("./_capi").status(S, Math.min(90, +q.days || 7)));
