@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import android.util.Log
 import com.example.data.model.ChatMessageEntity
+import com.example.data.remote.LiveDashboard
 import com.example.domain.AnalyticsSnapshot
 import com.example.domain.QlarityFormat
 import com.google.firebase.Firebase
@@ -52,12 +53,14 @@ interface AiRepository {
     suspend fun ask(
         question: String,
         snapshot: AnalyticsSnapshot,
+        liveDashboard: LiveDashboard? = null,
         history: List<ChatMessageEntity> = emptyList(),
         onChunk: (String) -> Unit = {}
     ): AiReply
 
     suspend fun generateMorningDigest(
         snapshot: AnalyticsSnapshot,
+        liveDashboard: LiveDashboard? = null,
         onChunk: (String) -> Unit = {}
     ): AiReply
 }
@@ -70,7 +73,7 @@ class FirebaseAiRepository : AiRepository {
             """
             You are Ask Qlarity, a concise senior performance marketing analyst embedded inside the Qlarity Android app.
             Rules:
-            - Answer strictly using the Workspace Snapshot JSON/text provided in the prompt. Never fabricate numbers, dates, campaigns, or trends.
+            - Answer strictly using the Workspace Snapshot provided in the prompt. Never fabricate numbers, dates, campaigns, or trends.
             - If a metric is null or missing (e.g., Sales or Estimated Revenue unconfigured), state "N/A".
             - Use the workspace's currency symbol exactly as shown.
             - Remember Qlarity's data definitions: repeat leads are excluded from CRM lead totals; Estimated Revenue = Won sales × configured brand deal value; "Outside listed brands" spend is separate from listed brands.
@@ -138,13 +141,23 @@ class FirebaseAiRepository : AiRepository {
     override suspend fun ask(
         question: String,
         snapshot: AnalyticsSnapshot,
+        liveDashboard: LiveDashboard?,
         history: List<ChatMessageEntity>,
         onChunk: (String) -> Unit
     ): AiReply {
         val chatHistory = buildGeminiHistory(history)
-        val contextBlock = buildWorkspaceContext(snapshot)
+        val contextBlock = if (liveDashboard != null) {
+            buildLiveContext(liveDashboard)
+        } else {
+            buildWorkspaceContext(snapshot)
+        }
+        val sourceLabel = if (liveDashboard != null) {
+            "${liveDashboard.workspaceName} (${liveDashboard.from} – ${liveDashboard.to})"
+        } else {
+            "${snapshot.workspace.name} · ${snapshot.activeMonth}"
+        }
         val userPrompt = """
-            Workspace Snapshot (${snapshot.activeMonth}):
+            Workspace Snapshot ($sourceLabel):
             $contextBlock
 
             User question:
@@ -170,22 +183,33 @@ class FirebaseAiRepository : AiRepository {
 
         return AiReply(
             text = replyText,
-            lookedUp = "Gemini ($modelUsed) · ${snapshot.workspace.name} · ${snapshot.activeMonth}",
+            lookedUp = "Gemini ($modelUsed) · $sourceLabel",
             isSample = false
         )
     }
 
     override suspend fun generateMorningDigest(
         snapshot: AnalyticsSnapshot,
+        liveDashboard: LiveDashboard?,
         onChunk: (String) -> Unit
     ): AiReply {
-        val contextBlock = buildWorkspaceContext(snapshot)
+        val contextBlock = if (liveDashboard != null) {
+            buildLiveContext(liveDashboard)
+        } else {
+            buildWorkspaceContext(snapshot)
+        }
+        val wsLabel = liveDashboard?.workspaceName ?: snapshot.workspace.name
+        val periodLabel = if (liveDashboard != null) {
+            "${liveDashboard.from} – ${liveDashboard.to}"
+        } else {
+            snapshot.activeMonth
+        }
         val prompt = """
-            Write an executive Morning Performance Digest for ${snapshot.workspace.name} (${snapshot.activeMonth}) based strictly on the snapshot below.
+            Write an executive Morning Performance Digest for $wsLabel ($periodLabel) based strictly on the snapshot below.
             Include:
-            1. Headline KPI pulse (spend, CRM leads, qualified leads, sales, est. revenue, CPL, CPQL, ROAS).
-            2. Winning channel/brand and the biggest area needing attention (citing exact numbers).
-            3. Sales speed-to-lead (median TAT vs SLA) and any fatigued creatives.
+            1. Headline KPI pulse (spend, CRM leads, qualified leads, junk, sales, est. revenue, CPL, CPQL, CTR).
+            2. Winning brand/campaign and the biggest area needing attention (citing exact numbers).
+            3. Status breakdown observations.
             4. Exactly 3 concrete, prioritized actions for today.
 
             Workspace Snapshot:
@@ -210,7 +234,7 @@ class FirebaseAiRepository : AiRepository {
 
         return AiReply(
             text = replyText,
-            lookedUp = "Morning Digest · Gemini ($modelUsed) · ${snapshot.activeMonth}",
+            lookedUp = "Morning Digest · Gemini ($modelUsed) · $periodLabel",
             isSample = false
         )
     }
@@ -219,7 +243,6 @@ class FirebaseAiRepository : AiRepository {
         val trimmed = messages
             .filter { it.text.isNotBlank() && !it.isSample }
             .takeLast(8)
-        // Gemini chat history should begin with a user turn.
         val firstUserIdx = trimmed.indexOfFirst { it.isUser }
         if (firstUserIdx == -1) return emptyList()
         return trimmed.drop(firstUserIdx).map { msg ->
@@ -227,6 +250,53 @@ class FirebaseAiRepository : AiRepository {
                 text(msg.text)
             }
         }
+    }
+
+    private fun buildLiveContext(d: LiveDashboard): String {
+        val sym = when (d.currency.uppercase()) {
+            "INR" -> "₹"; "USD" -> "$"; "EUR" -> "€"; "GBP" -> "£"; "AED" -> "AED "; "SGD" -> "S$"; "AUD" -> "A$"
+            else -> "${d.currency} "
+        }
+        val t = d.total
+        return buildString {
+            appendLine("LIVE Workspace: ${d.workspaceName} | CRM: ${d.crmName} | Currency: ${d.currency} ($sym) | Period: ${d.from} to ${d.to} | Filter brand: ${d.brand.ifBlank { "All listed brands" }}")
+            appendLine("Sales configured: ${d.salesConfigured} | Read-only: ${d.readOnly}")
+            appendLine(
+                "Totals: Spend=${QlarityFormat.currencyExact(t.spend, sym)}, " +
+                    "MetaLeads=${QlarityFormat.int(t.metaLeads)}, " +
+                    "CRMLeads=${QlarityFormat.int(t.crm)} (repeats excluded), " +
+                    "Qualified=${QlarityFormat.int(t.ql)}, QLRate=${t.qlRate?.let { QlarityFormat.pct(it * 100.0) } ?: "N/A"}, " +
+                    "Junk=${QlarityFormat.int(t.junk)}, JunkRate=${t.junkRate?.let { QlarityFormat.pct(it * 100.0) } ?: "N/A"}, " +
+                    "Sales=${t.won?.let { QlarityFormat.int(it) } ?: "N/A"}, " +
+                    "EstRevenue=${QlarityFormat.currencyExact(t.estRevenue, sym)}, " +
+                    "CPL=${QlarityFormat.currencyExact(t.cpl, sym)}, " +
+                    "CPQL=${QlarityFormat.currencyExact(t.cpql, sym)}, " +
+                    "CostPerSale=${QlarityFormat.currencyExact(t.costPerSale, sym)}, " +
+                    "CTR=${t.ctr?.let { QlarityFormat.pct(it * 100.0, 2) } ?: "N/A"}, " +
+                    "Clicks=${t.clicks}, Impressions=${t.impressions}"
+            )
+            if (d.brands.isNotEmpty()) {
+                appendLine("Brands:")
+                d.brands.sortedByDescending { it.spend }.take(15).forEach { b ->
+                    appendLine("  - ${b.brand}: Spend=${QlarityFormat.currencyExact(b.spend, sym)}, MetaLeads=${QlarityFormat.int(b.metaLeads)}, CRM=${b.crm}, QL=${b.ql}, Junk=${b.junk}, Sales=${b.won ?: "N/A"}, EstRev=${QlarityFormat.currencyExact(b.estRevenue, sym)}, CPL=${QlarityFormat.currencyExact(b.cpl, sym)}, CPQL=${QlarityFormat.currencyExact(b.cpql, sym)}")
+                }
+            }
+            if (d.outsideListedBrands.isNotEmpty()) {
+                appendLine("Outside listed brands (not in totals): " + d.outsideListedBrands.joinToString("; ") { "${it.brand}: spend=${QlarityFormat.currencyExact(it.spend, sym)}, crm=${it.crm}" })
+            }
+            if (d.campaigns.isNotEmpty()) {
+                appendLine("Top Campaigns:")
+                d.campaigns.take(15).forEach { c ->
+                    appendLine("  - ${c.campaign} (${c.brand}): Spend=${QlarityFormat.currencyExact(c.spend, sym)}, MetaLeads=${QlarityFormat.int(c.metaLeads)}, CRM=${c.crm}, QL=${c.ql}, Junk=${c.junk}, CPL=${QlarityFormat.currencyExact(c.cpl, sym)}, CPQL=${QlarityFormat.currencyExact(c.cpql, sym)}, CTR=${c.ctr?.let { QlarityFormat.pct(it * 100.0, 2) } ?: "N/A"}")
+                }
+            }
+            if (d.statuses.isNotEmpty()) {
+                appendLine("CRM Statuses: " + d.statuses.take(15).joinToString(", ") { "${it.status}=${it.count} (${it.kind})" })
+            }
+            if (d.definitions.isNotBlank()) {
+                appendLine("Definitions: ${d.definitions}")
+            }
+        }.trim()
     }
 
     private fun buildWorkspaceContext(snapshot: AnalyticsSnapshot): String {
@@ -265,13 +335,6 @@ class FirebaseAiRepository : AiRepository {
             }
             appendLine("Status distribution: " + snapshot.statusDistribution.joinToString(", ") { "${it.label}=${it.count}" })
             appendLine("Median first-call TAT: ${snapshot.medianFirstCallMin?.let { "${"%.1f".format(it)} min" } ?: "N/A"} (SLA ${ws.slaMinutes} min)")
-            if (snapshot.ownerTat.isNotEmpty()) {
-                appendLine("Owner TAT: " + snapshot.ownerTat.joinToString("; ") { "${it.owner}: ${it.leadCount} leads, ${it.uncalledCount} uncalled, median ${it.medianCallMin?.let { m -> "${"%.1f".format(m)}m" } ?: "N/A"}" })
-            }
-            val flaggedCreatives = snapshot.creatives.filter { it.fatigueStatus != "Healthy" }
-            if (flaggedCreatives.isNotEmpty()) {
-                appendLine("Flagged creatives: " + flaggedCreatives.joinToString("; ") { "${it.adName} (${it.campaign}): ${it.fatigueStatus}, CTR=${"%.2f".format(it.ctrPct)}%, Spend=${QlarityFormat.currencyCompact(it.spend, sym)}" })
-            }
         }.trim()
     }
 }

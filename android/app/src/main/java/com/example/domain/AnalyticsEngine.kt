@@ -147,7 +147,7 @@ object AnalyticsEngine {
         allAdRows: List<AdRowEntity>,
         allLeads: List<CrmLeadEntity>,
         statusConfigs: List<StatusConfigEntity>,
-        activeMonth: String = "2026-11",
+        activeMonth: String,
         selectedBrand: String? = null
     ): AnalyticsSnapshot {
         val statusMap = statusConfigs.associateBy { it.statusName.lowercase(Locale.ROOT) }
@@ -213,24 +213,18 @@ object AnalyticsEngine {
             repeatLeadsExcluded = repeatCount
         )
 
-        // 6-month trend series (Jun - Nov 2026)
-        val monthLabels = mapOf(
-            "2026-06" to "Jun", "2026-07" to "Jul", "2026-08" to "Aug",
-            "2026-09" to "Sep", "2026-10" to "Oct", "2026-11" to "Nov"
-        )
-        val histRevLakhs = mapOf(
-            "2026-06" to 18.2f, "2026-07" to 21.0f, "2026-08" to 22.4f,
-            "2026-09" to 25.8f, "2026-10" to 28.1f
-        )
-        val trend = monthLabels.entries.map { (mk, lbl) ->
-            val mSpend = allAdRows.filter { it.monthKey == mk && (selectedBrand == null || it.brand == selectedBrand) }.sumOf { it.spend }
+        // Real trend derived strictly from recorded ad rows (no fabricated historical revenue)
+        val trendMonths = allAdRows.map { it.monthKey }.distinct().sorted().takeLast(6)
+        val trend = trendMonths.map { mk ->
+            val mSpend = allAdRows
+                .filter { it.monthKey == mk && (selectedBrand == null || it.brand == selectedBrand) }
+                .sumOf { it.spend }
             val mRevLakhs = if (mk == activeMonth && estRevenue != null) {
                 (estRevenue / 100_000.0).toFloat()
             } else {
-                val scale = if (selectedBrand == null) 1.0f else 0.38f
-                (histRevLakhs[mk] ?: (mSpend / 100_000.0 * 3.5).toFloat()) * scale
+                0f
             }
-            TrendPoint(mk, lbl, (mSpend / 100_000.0).toFloat(), mRevLakhs)
+            TrendPoint(mk, mk.takeLast(5), (mSpend / 100_000.0).toFloat(), mRevLakhs)
         }
 
         // Channel breakdown
@@ -285,17 +279,17 @@ object AnalyticsEngine {
             }
             .sortedByDescending { it.spend }
 
-        // Funnel & status distribution
+        // Funnel & status distribution (only directly recorded stages)
         val totalCrm = listedLeads.size.coerceAtLeast(1)
         val contacted = listedLeads.count { it.firstCallMinutes != null }
-        val meetings = (qlCount * 0.39).toInt().coerceAtLeast(salesCount ?: 0)
         val funnel = buildList {
-            add(FunnelStep("Leads", listedLeads.size, 100.0))
-            add(FunnelStep("Contacted", contacted, (contacted.toDouble() / totalCrm) * 100.0))
-            add(FunnelStep("Qualified", qlCount, (qlCount.toDouble() / totalCrm) * 100.0))
-            add(FunnelStep("Meeting / visit", meetings, (meetings.toDouble() / totalCrm) * 100.0))
-            if (salesCount != null) {
-                add(FunnelStep("Sales", salesCount, (salesCount.toDouble() / totalCrm) * 100.0))
+            if (listedLeads.isNotEmpty()) {
+                add(FunnelStep("Leads", listedLeads.size, 100.0))
+                add(FunnelStep("Contacted", contacted, (contacted.toDouble() / totalCrm) * 100.0))
+                add(FunnelStep("Qualified", qlCount, (qlCount.toDouble() / totalCrm) * 100.0))
+                if (salesCount != null) {
+                    add(FunnelStep("Sales", salesCount, (salesCount.toDouble() / totalCrm) * 100.0))
+                }
             }
         }
 
@@ -361,14 +355,8 @@ object AnalyticsEngine {
             CreativeMetric(r.ad, r.campaign, r.channel, fmt, r.spend, r.results, ctr, hook, fatigue)
         }.sortedByDescending { it.spend }
 
-        // Conversion lag cohort buckets
-        val lagBuckets = listOf(
-            ConversionLagBucket("Same day (0d)", (listedLeads.size * 0.42).toInt(), (qlCount * 0.48).toInt(), 48.0),
-            ConversionLagBucket("1 – 3 days", (listedLeads.size * 0.28).toInt(), (qlCount * 0.29).toInt(), 29.0),
-            ConversionLagBucket("4 – 7 days", (listedLeads.size * 0.16).toInt(), (qlCount * 0.14).toInt(), 14.0),
-            ConversionLagBucket("8 – 14 days", (listedLeads.size * 0.09).toInt(), (qlCount * 0.06).toInt(), 6.0),
-            ConversionLagBucket("15+ days", (listedLeads.size * 0.05).toInt(), (qlCount * 0.03).toInt(), 3.0)
-        )
+        // No qualification timestamp is stored locally, so lag buckets remain empty instead of estimating
+        val lagBuckets = emptyList<ConversionLagBucket>()
 
         return AnalyticsSnapshot(
             workspace = workspace,
@@ -395,7 +383,7 @@ object AnalyticsEngine {
         adRows: List<AdRowEntity>,
         statusConfigs: List<StatusConfigEntity>,
         model: AttributionModel,
-        activeMonth: String = "2026-11",
+        activeMonth: String,
         selectedBrand: String? = null
     ): List<AttributionRow> {
         val wonSet = statusConfigs.filter { it.countsAsSale }.map { it.statusName.lowercase(Locale.ROOT) }.toSet()
@@ -444,6 +432,16 @@ object AnalyticsEngine {
 }
 
 object QlarityFormat {
+    fun symbolFor(code: String): String = when (code.trim().uppercase(Locale.ROOT)) {
+        "INR" -> "₹"
+        "USD" -> "$"
+        "EUR" -> "€"
+        "GBP" -> "£"
+        "AED" -> "AED "
+        "SGD" -> "S$"
+        else -> if (code.isBlank()) "₹" else "${code.trim().uppercase(Locale.ROOT)} "
+    }
+
     fun currencyCompact(value: Double?, symbol: String = "₹"): String {
         if (value == null || !value.isFinite()) return "N/A"
         val absVal = abs(value)

@@ -1,7 +1,6 @@
 <resources>
     <string name="app_name">Qlarity</string>
     <string name="app_tagline">Your Business. Your Data. Complete Clarity.</string>
-    <string name="illustrative_badge">Illustrative data</string>
 
     <string name="nav_live">Live</string>
     <string name="nav_overview">Overview</string>
@@ -12,10 +11,10 @@
 
     <string name="ask_qlarity_title">Ask Qlarity</string>
     <string name="ask_qlarity_placeholder">Ask about spend, CPL, CPQL, or campaigns…</string>
-    <string name="ask_qlarity_firebase_notice">Sample mode: Live Gemini AI analytics require Firebase AI Logic. Enable Firebase to connect Ask Qlarity to live Gemini responses.</string>
     <string name="ask_qlarity_connected">Gemini AI connected</string>
     <string name="ask_qlarity_streaming">Thinking with live workspace data…</string>
     <string name="ask_qlarity_morning_digest">Generate Digest</string>
+    <string name="ask_qlarity_need_workspace">Sign in on the Live tab (or add local campaign data) so Ask Qlarity can analyze real metrics.</string>
 
     <string name="overview_revenue_vs_spend">Revenue vs spend</string>
     <string name="overview_channel_perf">Channel performance</string>
@@ -35,8 +34,10 @@
     <string name="settings_work_hours">Working hours &amp; SLA</string>
     <string name="settings_integrations">Integrations &amp; sync</string>
     <string name="settings_plan">Plan &amp; usage</string>
-    <string name="settings_reset_demo">Reset sample dataset</string>
+    <string name="settings_clear_local">Clear local data</string>
 
+    <string name="empty_go_live">Go to Live tab</string>
+    <string name="live_badge">Live</string>
     <string name="not_available">N/A</string>
     <string name="cd_brand_logo">Qlarity logo</string>
     <string name="cd_ask_qlarity">Open Ask Qlarity AI assistant</string>
@@ -47,5 +48,4 @@
     <string name="cd_delete">Delete</string>
     <string name="cd_filter">Filter</string>
     <string name="cd_theme_toggle">Toggle dark theme</string>
-    <string name="sample_data_banner">Sample data for a demo company, not your workspace. Your real figures are on the Live tab.</string>
 </resources>

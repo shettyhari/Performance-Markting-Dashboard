@@ -24,7 +24,7 @@ import com.example.data.model.WorkspaceEntity
         GuardrailActionEntity::class,
         ChatMessageEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class QlarityDatabase : RoomDatabase() {
@@ -40,7 +40,10 @@ abstract class QlarityDatabase : RoomDatabase() {
                     context.applicationContext,
                     QlarityDatabase::class.java,
                     "qlarity_analytics.db"
-                ).build().also { INSTANCE = it }
+                )
+                    .fallbackToDestructiveMigration(dropAllTables = true)
+                    .build()
+                    .also { INSTANCE = it }
             }
         }
     }

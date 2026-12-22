@@ -1,7 +1,6 @@
 package com.example.data.repository
 
 import com.example.data.local.QlarityDao
-import com.example.data.local.QlaritySeedData
 import com.example.data.model.AdRowEntity
 import com.example.data.model.AlertIssueEntity
 import com.example.data.model.BrandEntity
@@ -22,13 +21,7 @@ class QlarityRepository(private val dao: QlarityDao) {
     val guardrails: Flow<List<GuardrailActionEntity>> = dao.observeGuardrails()
     val chatMessages: Flow<List<ChatMessageEntity>> = dao.observeChatMessages()
 
-    suspend fun ensureSeeded() {
-        if (dao.adRowCount() == 0) {
-            seedAll()
-        }
-    }
-
-    suspend fun resetSampleData() {
+    suspend fun clearLocalData() {
         dao.clearAdRows()
         dao.clearLeads()
         dao.clearBrands()
@@ -36,19 +29,6 @@ class QlarityRepository(private val dao: QlarityDao) {
         dao.clearAlerts()
         dao.clearGuardrails()
         dao.clearChatMessages()
-        dao.clearWorkspaces()
-        seedAll()
-    }
-
-    private suspend fun seedAll() {
-        dao.upsertWorkspace(QlaritySeedData.workspace)
-        dao.insertBrands(QlaritySeedData.brands)
-        dao.insertStatusConfigs(QlaritySeedData.statusConfigs)
-        dao.insertAdRows(QlaritySeedData.adRows)
-        dao.insertLeads(QlaritySeedData.crmLeads)
-        dao.insertAlerts(QlaritySeedData.alerts)
-        dao.insertGuardrails(QlaritySeedData.guardrails)
-        QlaritySeedData.initialMessages.forEach { dao.insertChatMessage(it) }
     }
 
     suspend fun saveWorkspace(workspace: WorkspaceEntity) = dao.upsertWorkspace(workspace)
@@ -62,8 +42,21 @@ class QlarityRepository(private val dao: QlarityDao) {
     suspend fun updateAlert(alert: AlertIssueEntity) = dao.updateAlert(alert)
     suspend fun updateGuardrail(item: GuardrailActionEntity) = dao.updateGuardrail(item)
     suspend fun insertChatMessage(msg: ChatMessageEntity) = dao.insertChatMessage(msg)
-    suspend fun clearChat() {
-        dao.clearChatMessages()
-        QlaritySeedData.initialMessages.forEach { dao.insertChatMessage(it) }
+    suspend fun clearChat() = dao.clearChatMessages()
+
+    companion object {
+        val defaultWorkspace = WorkspaceEntity(
+            id = 1,
+            name = "My Workspace",
+            currencyCode = "INR",
+            currencySymbol = "₹",
+            tzLabel = "IST (UTC+5:30)",
+            crmName = "CRM",
+            planName = "—",
+            workStartHour = 9,
+            workEndHour = 19,
+            slaMinutes = 15,
+            darkMode = false
+        )
     }
 }

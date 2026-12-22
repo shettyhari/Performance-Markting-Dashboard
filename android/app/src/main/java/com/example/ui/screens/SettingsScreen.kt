@@ -13,13 +13,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -50,6 +48,8 @@ import com.example.R
 import com.example.data.model.BrandEntity
 import com.example.data.model.StatusConfigEntity
 import com.example.domain.QlarityFormat
+import com.example.ui.LivePhase
+import com.example.ui.LiveUiState
 import com.example.ui.QlarityUiState
 import com.example.ui.components.QlarityCard
 import com.example.ui.components.StatusPill
@@ -58,13 +58,15 @@ import com.example.ui.theme.QlarityThemeExtras
 @Composable
 fun SettingsScreen(
     uiState: QlarityUiState,
+    liveState: LiveUiState,
     onToggleDarkMode: () -> Unit,
     onSaveWorkspace: (name: String, crmName: String, currencyCode: String, currencySymbol: String, workStart: Int, workEnd: Int, slaMin: Int) -> Unit,
     onSaveBrand: (BrandEntity) -> Unit,
     onDeleteBrand: (Int) -> Unit,
     onToggleStatusSale: (StatusConfigEntity) -> Unit,
     onCycleStatusKind: (StatusConfigEntity) -> Unit,
-    onResetDemo: () -> Unit,
+    onClearLocalData: () -> Unit,
+    onGoLive: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val sem = QlarityThemeExtras.semantic
@@ -75,6 +77,9 @@ fun SettingsScreen(
     var currencySymbol by remember(ws.currencySymbol) { mutableStateOf(ws.currencySymbol) }
     var slaText by remember(ws.slaMinutes) { mutableStateOf(ws.slaMinutes.toString()) }
     var showAddBrand by remember { mutableStateOf(false) }
+
+    val liveDash = liveState.data
+    val isLiveConnected = liveState.phase == LivePhase.READY && liveState.workspace != null
 
     LazyColumn(
         modifier = modifier
@@ -113,7 +118,92 @@ fun SettingsScreen(
             }
         }
 
-        // Workspace Configuration
+        // Live Workspace Status & Integrations
+        item {
+            QlarityCard {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(stringResource(R.string.settings_integrations), style = MaterialTheme.typography.titleMedium)
+                        if (isLiveConnected) {
+                            StatusPill(stringResource(R.string.live_badge), sem.good, sem.goodSoft)
+                        } else {
+                            StatusPill("Not signed in", sem.muted, MaterialTheme.colorScheme.surfaceVariant)
+                        }
+                    }
+
+                    if (isLiveConnected) {
+                        val activeWs = liveState.workspace!!
+                        Text(
+                            text = "Connected to ${activeWs.name} (${liveState.email})",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Role: ${activeWs.role.ifBlank { "Member" }} · Plan: ${activeWs.plan.ifBlank { "Standard" }}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = sem.muted
+                        )
+                        if (liveDash?.lastMetaSync != null || liveDash?.lastCrmSync != null) {
+                            Text(
+                                text = "Last sync · Meta: ${liveDash.lastMetaSync ?: "—"} · ${liveDash.crmName}: ${liveDash.lastCrmSync ?: "—"}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = sem.muted
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = "Sign in on the Live tab to sync your workspace's ad accounts and CRM funnel.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = sem.muted
+                        )
+                        Button(onClick = onGoLive, modifier = Modifier.testTag("settings_go_live_btn")) {
+                            Text(stringResource(R.string.empty_go_live))
+                        }
+                    }
+
+                    HorizontalDivider(color = sem.border)
+
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Image(painterResource(R.drawable.img_partner_telecrm), contentDescription = "TeleCRM", modifier = Modifier.size(28.dp).clip(RoundedCornerShape(6.dp)))
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text("TeleCRM", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+                        }
+                        StatusPill(
+                            if (liveDash?.crmName?.contains("tele", true) == true) "Active" else "Workspace connector",
+                            if (liveDash?.crmName?.contains("tele", true) == true) sem.good else sem.muted,
+                            if (liveDash?.crmName?.contains("tele", true) == true) sem.goodSoft else MaterialTheme.colorScheme.surfaceVariant
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Image(painterResource(R.drawable.img_partner_leadsquared), contentDescription = "LeadSquared", modifier = Modifier.size(28.dp).clip(RoundedCornerShape(6.dp)))
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text("LeadSquared", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+                        }
+                        StatusPill(
+                            if (liveDash?.crmName?.contains("squared", true) == true) "Active" else "Workspace connector",
+                            if (liveDash?.crmName?.contains("squared", true) == true) sem.good else sem.muted,
+                            if (liveDash?.crmName?.contains("squared", true) == true) sem.goodSoft else MaterialTheme.colorScheme.surfaceVariant
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                        Text("Meta Ads & Google Ads", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+                        StatusPill(
+                            if (isLiveConnected) "Synced via web" else "Not connected",
+                            if (isLiveConnected) sem.good else sem.muted,
+                            if (isLiveConnected) sem.goodSoft else MaterialTheme.colorScheme.surfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+
+        // Local Workspace Configuration
         item {
             QlarityCard {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -168,23 +258,31 @@ fun SettingsScreen(
                         color = sem.muted
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    uiState.brands.forEachIndexed { idx, brand ->
-                        if (idx > 0) HorizontalDivider(color = sem.border, modifier = Modifier.padding(vertical = 8.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(brand.name, style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    text = "Deal value ${QlarityFormat.currencyExact(brand.dealValue, ws.currencySymbol)} · Target CPL ${QlarityFormat.currencyExact(brand.targetCpl, ws.currencySymbol)}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = sem.muted
-                                )
-                            }
-                            IconButton(onClick = { onDeleteBrand(brand.id) }) {
-                                Icon(Icons.Filled.DeleteOutline, contentDescription = stringResource(R.string.cd_delete), tint = sem.bad, modifier = Modifier.size(19.dp))
+                    if (uiState.brands.isEmpty()) {
+                        Text(
+                            text = "No local brands configured yet. Add one to track local campaign entries by brand.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = sem.muted
+                        )
+                    } else {
+                        uiState.brands.forEachIndexed { idx, brand ->
+                            if (idx > 0) HorizontalDivider(color = sem.border, modifier = Modifier.padding(vertical = 8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(brand.name, style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        text = "Deal value ${QlarityFormat.currencyExact(brand.dealValue, ws.currencySymbol)} · Target CPL ${QlarityFormat.currencyExact(brand.targetCpl, ws.currencySymbol)}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = sem.muted
+                                    )
+                                }
+                                IconButton(onClick = { onDeleteBrand(brand.id) }) {
+                                    Icon(Icons.Filled.DeleteOutline, contentDescription = stringResource(R.string.cd_delete), tint = sem.bad, modifier = Modifier.size(19.dp))
+                                }
                             }
                         }
                     }
@@ -203,92 +301,71 @@ fun SettingsScreen(
                         color = sem.muted
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    uiState.statusConfigs.forEachIndexed { idx, cfg ->
-                        if (idx > 0) HorizontalDivider(color = sem.border, modifier = Modifier.padding(vertical = 6.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(cfg.statusName, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
-                                TextButton(onClick = { onCycleStatusKind(cfg) }, contentPadding = PaddingValues(0.dp)) {
-                                    StatusPill(
-                                        text = cfg.kind.uppercase(),
-                                        textColor = when (cfg.kind) {
-                                            "qualified" -> sem.good
-                                            "junk" -> sem.bad
-                                            else -> sem.muted
-                                        },
-                                        backgroundColor = when (cfg.kind) {
-                                            "qualified" -> sem.goodSoft
-                                            "junk" -> sem.badSoft
-                                            else -> MaterialTheme.colorScheme.surfaceVariant
-                                        }
+                    if (uiState.statusConfigs.isEmpty()) {
+                        Text(
+                            text = "No local status rules configured.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = sem.muted
+                        )
+                    } else {
+                        uiState.statusConfigs.forEachIndexed { idx, cfg ->
+                            if (idx > 0) HorizontalDivider(color = sem.border, modifier = Modifier.padding(vertical = 6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(cfg.statusName, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
+                                    TextButton(onClick = { onCycleStatusKind(cfg) }, contentPadding = PaddingValues(0.dp)) {
+                                        StatusPill(
+                                            text = cfg.kind.uppercase(),
+                                            textColor = when (cfg.kind) {
+                                                "qualified" -> sem.good
+                                                "junk" -> sem.bad
+                                                else -> sem.muted
+                                            },
+                                            backgroundColor = when (cfg.kind) {
+                                                "qualified" -> sem.goodSoft
+                                                "junk" -> sem.badSoft
+                                                else -> MaterialTheme.colorScheme.surfaceVariant
+                                            }
+                                        )
+                                    }
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Sale", style = MaterialTheme.typography.labelSmall, color = sem.muted)
+                                    Checkbox(
+                                        checked = cfg.countsAsSale,
+                                        onCheckedChange = { onToggleStatusSale(cfg) }
                                     )
                                 }
                             }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Sale", style = MaterialTheme.typography.labelSmall, color = sem.muted)
-                                Checkbox(
-                                    checked = cfg.countsAsSale,
-                                    onCheckedChange = { onToggleStatusSale(cfg) }
-                                )
-                            }
                         }
                     }
                 }
             }
         }
 
-        // Integrations (matching Qlarity partner logos & honest connection status)
+        // Plan & Local Storage Management
         item {
-            QlarityCard {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(stringResource(R.string.settings_integrations), style = MaterialTheme.typography.titleMedium)
-                    Text("Local offline Room store active. Cloud sync connectors:", style = MaterialTheme.typography.bodySmall, color = sem.muted)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Image(painterResource(R.drawable.img_partner_telecrm), contentDescription = "TeleCRM", modifier = Modifier.size(28.dp).clip(RoundedCornerShape(6.dp)))
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text("TeleCRM", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
-                        }
-                        StatusPill("Via webhook / local", sem.amberText, sem.amberSoft)
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Image(painterResource(R.drawable.img_partner_leadsquared), contentDescription = "LeadSquared", modifier = Modifier.size(28.dp).clip(RoundedCornerShape(6.dp)))
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text("LeadSquared", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
-                        }
-                        StatusPill("Via webhook / CSV", sem.muted, MaterialTheme.colorScheme.surfaceVariant)
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                        Text("Meta Ads & Google Ads", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
-                        StatusPill("Offline sample", sem.muted, MaterialTheme.colorScheme.surfaceVariant)
-                    }
-                }
-            }
-        }
-
-        // Plan & Reset
-        item {
+            val activePlan = liveDash?.plan?.ifBlank { null } ?: liveState.workspace?.plan?.ifBlank { null } ?: ws.planName
             QlarityCard {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column {
                             Text(stringResource(R.string.settings_plan), style = MaterialTheme.typography.titleMedium)
-                            Text("Plan: ${ws.planName} · ${uiState.brands.size} brands configured", style = MaterialTheme.typography.bodySmall, color = sem.muted)
+                            Text("Plan: $activePlan · ${uiState.brands.size} local brands", style = MaterialTheme.typography.bodySmall, color = sem.muted)
                         }
-                        StatusPill(ws.planName.uppercase(), sem.good, sem.goodSoft)
+                        StatusPill(activePlan.uppercase(), sem.good, sem.goodSoft)
                     }
                     OutlinedButton(
-                        onClick = onResetDemo,
-                        modifier = Modifier.fillMaxWidth().testTag("settings_reset_demo_btn")
+                        onClick = onClearLocalData,
+                        modifier = Modifier.fillMaxWidth().testTag("settings_clear_local_btn")
                     ) {
-                        Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.settings_reset_demo))
+                        Text(stringResource(R.string.settings_clear_local))
                     }
                 }
             }
@@ -297,16 +374,34 @@ fun SettingsScreen(
 
     if (showAddBrand) {
         var name by remember { mutableStateOf("") }
-        var dealVal by remember { mutableStateOf("25000") }
-        var targetCpl by remember { mutableStateOf("280") }
+        var dealVal by remember { mutableStateOf("") }
+        var targetCpl by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showAddBrand = false },
             title = { Text("Add brand") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Brand name") }, singleLine = true)
-                    OutlinedTextField(value = dealVal, onValueChange = { dealVal = it }, label = { Text("Avg. deal value") }, singleLine = true)
-                    OutlinedTextField(value = targetCpl, onValueChange = { targetCpl = it }, label = { Text("Target CPL") }, singleLine = true)
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = { Text("Brand name") },
+                        placeholder = { Text("e.g., Retail North") },
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = dealVal,
+                        onValueChange = { dealVal = it },
+                        label = { Text("Avg. deal value") },
+                        placeholder = { Text("Optional") },
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = targetCpl,
+                        onValueChange = { targetCpl = it },
+                        label = { Text("Target CPL") },
+                        placeholder = { Text("Optional") },
+                        singleLine = true
+                    )
                 }
             },
             confirmButton = {

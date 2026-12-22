@@ -64,7 +64,8 @@ fun AskQlaritySheet(
     isThinking: Boolean,
     streamingText: String,
     aiError: String?,
-    isLiveAiEnabled: Boolean,
+    hasWorkspaceData: Boolean,
+    workspaceLabel: String?,
     onAsk: (String) -> Unit,
     onGenerateDigest: () -> Unit,
     onClearChat: () -> Unit,
@@ -77,9 +78,9 @@ fun AskQlaritySheet(
     var input by remember { mutableStateOf("") }
 
     val prompts = listOf(
-        "Which channel brings the most qualified leads?",
+        "Which brand has the best CPQL?",
         "Which campaigns need attention?",
-        "Compare revenue and ROAS by brand"
+        "Summarize qualified vs junk rate"
     )
 
     val totalItems = messages.size + (if (isThinking) 1 else 0)
@@ -129,7 +130,11 @@ fun AskQlaritySheet(
                             style = MaterialTheme.typography.titleMedium
                         )
                         Text(
-                            text = if (isLiveAiEnabled) stringResource(R.string.ask_qlarity_connected) else "Sample mode · local metrics",
+                            text = if (!workspaceLabel.isNullOrBlank()) {
+                                "${stringResource(R.string.ask_qlarity_connected)} · $workspaceLabel"
+                            } else {
+                                stringResource(R.string.ask_qlarity_connected)
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = sem.muted
                         )
@@ -138,7 +143,7 @@ fun AskQlaritySheet(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(
                         onClick = onClearChat,
-                        enabled = !isThinking,
+                        enabled = !isThinking && messages.isNotEmpty(),
                         modifier = Modifier.testTag("ask_clear_btn")
                     ) {
                         Text("Clear")
@@ -152,7 +157,7 @@ fun AskQlaritySheet(
                 }
             }
 
-            if (!isLiveAiEnabled) {
+            if (!hasWorkspaceData) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Surface(
                     shape = RoundedCornerShape(12.dp),
@@ -166,7 +171,7 @@ fun AskQlaritySheet(
                         Icon(Icons.Filled.Info, contentDescription = null, tint = sem.amberText, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = stringResource(R.string.ask_qlarity_firebase_notice),
+                            text = stringResource(R.string.ask_qlarity_need_workspace),
                             style = MaterialTheme.typography.labelSmall,
                             color = sem.amberText
                         )
@@ -221,7 +226,7 @@ fun AskQlaritySheet(
                 item {
                     AssistChip(
                         onClick = onGenerateDigest,
-                        enabled = !isThinking,
+                        enabled = !isThinking && hasWorkspaceData,
                         leadingIcon = {
                             Icon(Icons.Filled.Summarize, contentDescription = null, modifier = Modifier.size(16.dp))
                         },
@@ -232,7 +237,7 @@ fun AskQlaritySheet(
                 items(prompts) { p ->
                     AssistChip(
                         onClick = { onAsk(p) },
-                        enabled = !isThinking,
+                        enabled = !isThinking && hasWorkspaceData,
                         label = { Text(p, maxLines = 1) }
                     )
                 }
@@ -248,6 +253,20 @@ fun AskQlaritySheet(
                 contentPadding = PaddingValues(vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                if (messages.isEmpty() && !isThinking) {
+                    item(key = "empty_chat") {
+                        Text(
+                            text = if (hasWorkspaceData) {
+                                "Ask any question about your live workspace performance, or tap Generate Digest."
+                            } else {
+                                "No workspace loaded yet. Sign in on the Live tab to analyze your real numbers."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = sem.muted,
+                            modifier = Modifier.padding(vertical = 24.dp)
+                        )
+                    }
+                }
                 items(messages, key = { it.id }) { msg ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -353,22 +372,22 @@ fun AskQlaritySheet(
                     onValueChange = { input = it },
                     placeholder = { Text(stringResource(R.string.ask_qlarity_placeholder)) },
                     singleLine = true,
-                    enabled = !isThinking,
+                    enabled = !isThinking && hasWorkspaceData,
                     modifier = Modifier
                         .weight(1f)
                         .testTag("ask_input_field")
                 )
                 IconButton(
                     onClick = {
-                        if (input.isNotBlank() && !isThinking) {
+                        if (input.isNotBlank() && !isThinking && hasWorkspaceData) {
                             onAsk(input)
                             input = ""
                         }
                     },
-                    enabled = !isThinking && input.isNotBlank(),
+                    enabled = !isThinking && hasWorkspaceData && input.isNotBlank(),
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))
-                        .background(if (!isThinking && input.isNotBlank()) Amber else Amber.copy(alpha = 0.45f))
+                        .background(if (!isThinking && hasWorkspaceData && input.isNotBlank()) Amber else Amber.copy(alpha = 0.45f))
                         .testTag("ask_send_btn")
                 ) {
                     Icon(

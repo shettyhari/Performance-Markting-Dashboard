@@ -4,7 +4,6 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.example.data.local.QlaritySeedData
 import com.example.data.model.AdRowEntity
 import com.example.data.model.AlertIssueEntity
 import com.example.data.model.BrandEntity
@@ -13,6 +12,7 @@ import com.example.data.model.CrmLeadEntity
 import com.example.data.model.GuardrailActionEntity
 import com.example.data.model.StatusConfigEntity
 import com.example.data.model.WorkspaceEntity
+import com.example.data.remote.LiveDashboard
 import com.example.data.repository.AiRepository
 import com.example.data.repository.QlarityRepository
 import com.example.domain.AnalyticsEngine
@@ -27,10 +27,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.time.YearMonth
 
 data class QlarityUiState(
     val isLoading: Boolean = true,
-    val workspace: WorkspaceEntity = QlaritySeedData.workspace,
+    val workspace: WorkspaceEntity = QlarityRepository.defaultWorkspace,
     val brands: List<BrandEntity> = emptyList(),
     val adRows: List<AdRowEntity> = emptyList(),
     val leads: List<CrmLeadEntity> = emptyList(),
@@ -68,7 +69,8 @@ class MainViewModel(
 ) : ViewModel() {
 
     private val _filters = MutableStateFlow(FilterState())
-    private val _seeded = MutableStateFlow(false)
+    private val _ready = MutableStateFlow(true)
+    private val activeMonth: String = YearMonth.now().toString()
 
     val uiState: StateFlow<QlarityUiState> = combine(
         repository.workspace,
@@ -77,16 +79,16 @@ class MainViewModel(
         repository.leads,
         repository.statusConfigs
     ) { ws, brands, adRows, leads, statuses ->
-        Tuple5(ws ?: QlaritySeedData.workspace, brands, adRows, leads, statuses)
+        Tuple5(ws ?: QlarityRepository.defaultWorkspace, brands, adRows, leads, statuses)
     }.combine(
         combine(
             repository.alerts,
             repository.guardrails,
             repository.chatMessages,
             _filters,
-            _seeded
-        ) { alerts, guardrails, messages, filters, seeded ->
-            Tuple5(alerts, guardrails, messages, filters, seeded)
+            _ready
+        ) { alerts, guardrails, messages, filters, ready ->
+            Tuple5(alerts, guardrails, messages, filters, ready)
         }
     ) { core, extra ->
         val ws = core.first
@@ -95,19 +97,16 @@ class MainViewModel(
         val leads = core.fourth
         val statuses = core.fifth
         val filters = extra.fourth
-        val seeded = extra.fifth
 
-        val snapshot = if (adRows.isNotEmpty() || seeded) {
-            AnalyticsEngine.computeSnapshot(
-                workspace = ws,
-                allBrands = brands,
-                allAdRows = adRows,
-                allLeads = leads,
-                statusConfigs = statuses,
-                activeMonth = "2026-11",
-                selectedBrand = filters.selectedBrand
-            )
-        } else null
+        val snapshot = AnalyticsEngine.computeSnapshot(
+            workspace = ws,
+            allBrands = brands,
+            allAdRows = adRows,
+            allLeads = leads,
+            statusConfigs = statuses,
+            activeMonth = activeMonth,
+            selectedBrand = filters.selectedBrand
+        )
 
         val attr = if (adRows.isNotEmpty() || leads.isNotEmpty()) {
             AnalyticsEngine.computeAttribution(
@@ -115,13 +114,13 @@ class MainViewModel(
                 adRows = adRows,
                 statusConfigs = statuses,
                 model = filters.attributionModel,
-                activeMonth = "2026-11",
+                activeMonth = activeMonth,
                 selectedBrand = filters.selectedBrand
             )
         } else emptyList()
 
         QlarityUiState(
-            isLoading = !seeded && adRows.isEmpty(),
+            isLoading = false,
             workspace = ws,
             brands = brands,
             adRows = adRows,
@@ -146,13 +145,6 @@ class MainViewModel(
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = QlarityUiState()
     )
-
-    init {
-        viewModelScope.launch {
-            repository.ensureSeeded()
-            _seeded.value = true
-        }
-    }
 
     fun selectBrand(brand: String?) {
         _filters.value = _filters.value.copy(selectedBrand = brand)
@@ -289,10 +281,16 @@ class MainViewModel(
         }
     }
 
-    fun askQlarity(question: String) {
+    fun askQlarity(question: String, liveDashboard: LiveDashboard? = null) {
         val clean = question.trim()
         if (clean.isEmpty() || _filters.value.isAiThinking) return
         val snap = uiState.value.snapshot ?: return
+        if (liveDashboard == null && uiState.value.adRows.isEmpty() && uiState.value.leads.isEmpty()) {
+            _filters.value = _filters.value.copy(
+                aiError = "Sign in on the Live tab (or add campaign data) so Ask Qlarity can analyze real metrics."
+            )
+            return
+        }
         val priorHistory = uiState.value.chatMessages
         viewModelScope.launch {
             repository.insertChatMessage(ChatMessageEntity(isUser = true, text = clean, isSample = false))
@@ -301,6 +299,7 @@ class MainViewModel(
                 val reply = aiRepository.ask(
                     question = clean,
                     snapshot = snap,
+                    liveDashboard = liveDashboard,
                     history = priorHistory,
                     onChunk = { partial ->
                         _filters.value = _filters.value.copy(streamingText = partial)
@@ -311,7 +310,7 @@ class MainViewModel(
                         isUser = false,
                         text = reply.text,
                         lookedUp = reply.lookedUp,
-                        isSample = reply.isSample
+                        isSample = false
                     )
                 )
             } catch (e: TimeoutCancellationException) {
@@ -331,15 +330,22 @@ class MainViewModel(
         }
     }
 
-    fun generateMorningDigest() {
+    fun generateMorningDigest(liveDashboard: LiveDashboard? = null) {
         if (_filters.value.isAiThinking) return
         val snap = uiState.value.snapshot ?: return
+        if (liveDashboard == null && uiState.value.adRows.isEmpty() && uiState.value.leads.isEmpty()) {
+            _filters.value = _filters.value.copy(
+                aiError = "Sign in on the Live tab (or add campaign data) to generate a real digest."
+            )
+            return
+        }
         viewModelScope.launch {
             repository.insertChatMessage(ChatMessageEntity(isUser = true, text = "Generate morning digest", isSample = false))
             _filters.value = _filters.value.copy(isAiThinking = true, streamingText = "", aiError = null)
             try {
                 val reply = aiRepository.generateMorningDigest(
                     snapshot = snap,
+                    liveDashboard = liveDashboard,
                     onChunk = { partial ->
                         _filters.value = _filters.value.copy(streamingText = partial)
                     }
@@ -349,7 +355,7 @@ class MainViewModel(
                         isUser = false,
                         text = reply.text,
                         lookedUp = reply.lookedUp,
-                        isSample = reply.isSample
+                        isSample = false
                     )
                 )
             } catch (e: TimeoutCancellationException) {
@@ -376,11 +382,11 @@ class MainViewModel(
         }
     }
 
-    fun resetSampleData() {
+    fun clearLocalData() {
         viewModelScope.launch {
-            repository.resetSampleData()
+            repository.clearLocalData()
             _filters.value = FilterState()
-            showMessage("Sample dataset restored")
+            showMessage("Local data cleared")
         }
     }
 

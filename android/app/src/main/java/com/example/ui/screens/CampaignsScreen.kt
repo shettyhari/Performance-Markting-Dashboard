@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Visibility
@@ -46,33 +47,36 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.AdRowEntity
+import com.example.data.remote.LiveDashboard
 import com.example.domain.AnalyticsSnapshot
 import com.example.domain.QlarityFormat
 import com.example.ui.QlarityUiState
 import com.example.ui.components.KpiTile
 import com.example.ui.components.QlarityCard
 import com.example.ui.components.StatusPill
-import com.example.ui.theme.MetaBlue
 import com.example.ui.theme.QlarityThemeExtras
+import java.time.LocalDate
 
 @Composable
 fun CampaignsScreen(
     uiState: QlarityUiState,
     snapshot: AnalyticsSnapshot,
+    liveDashboard: LiveDashboard?,
     onSaveAdRow: (AdRowEntity) -> Unit,
     onToggleExcluded: (AdRowEntity) -> Unit,
     onDeleteAdRow: (Int) -> Unit,
+    onGoLive: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val sem = QlarityThemeExtras.semantic
-    val sym = snapshot.workspace.currencySymbol
+    val sym = if (liveDashboard != null) QlarityFormat.symbolFor(liveDashboard.currency) else snapshot.workspace.currencySymbol
     var query by remember { mutableStateOf("") }
     var channelFilter by remember { mutableStateOf("All") }
     var showAddDialog by remember { mutableStateOf(false) }
 
-    val filteredRows = remember(uiState.adRows, query, channelFilter, uiState.selectedBrand) {
+    val filteredRows = remember(uiState.adRows, query, channelFilter, uiState.selectedBrand, snapshot.activeMonth) {
         uiState.adRows.filter { r ->
-            r.monthKey == "2026-11" &&
+            r.monthKey == snapshot.activeMonth &&
                 (uiState.selectedBrand == null || r.brand == uiState.selectedBrand) &&
                 (channelFilter == "All" || r.channel == channelFilter) &&
                 (query.isBlank() || r.campaign.contains(query, true) || r.accountName.contains(query, true) || r.ad.contains(query, true))
@@ -104,174 +108,285 @@ fun CampaignsScreen(
             item {
                 Text("Campaigns & Ads", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
                 Text(
-                    text = "Meta & Google performance · Exclude results keeps spend in totals",
+                    text = if (liveDashboard != null) {
+                        "Live workspace · ${liveDashboard.from} – ${liveDashboard.to}"
+                    } else {
+                        "Meta & Google performance · Exclude results keeps spend in totals"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = sem.muted
                 )
             }
 
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    KpiTile(
-                        label = "Ad spend",
-                        value = QlarityFormat.currencyCompact(snapshot.kpis.spend, sym),
-                        modifier = Modifier.weight(1f)
-                    )
-                    KpiTile(
-                        label = "CTR",
-                        value = QlarityFormat.pct(snapshot.kpis.ctrPct),
-                        subtitle = "CPC ${QlarityFormat.currencyExact(snapshot.kpis.cpc, sym)}",
-                        modifier = Modifier.weight(1f)
+            if (liveDashboard != null) {
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        KpiTile(
+                            label = "Ad spend",
+                            value = QlarityFormat.currencyCompact(liveDashboard.total.spend, sym),
+                            modifier = Modifier.weight(1f)
+                        )
+                        KpiTile(
+                            label = "CTR",
+                            value = QlarityFormat.pct(liveDashboard.total.ctr?.times(100.0)),
+                            subtitle = "CPL ${QlarityFormat.currencyExact(liveDashboard.total.cpl, sym)}",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                item {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = { Text(stringResource(R.string.campaigns_search_hint)) },
+                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("campaigns_search_input")
                     )
                 }
-            }
 
-            item {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    placeholder = { Text(stringResource(R.string.campaigns_search_hint)) },
-                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("campaigns_search_input")
-                )
-            }
+                val liveCampaigns = liveDashboard.campaigns.filter {
+                    query.isBlank() || it.campaign.contains(query, true) || it.brand.contains(query, true)
+                }
 
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("All", "Meta Ads", "Google Ads").forEach { ch ->
-                        FilterChip(
-                            selected = channelFilter == ch,
-                            onClick = { channelFilter = ch },
-                            label = { Text(ch) },
-                            modifier = Modifier.testTag("campaigns_filter_${ch.lowercase().replace(" ", "_")}")
+                if (liveCampaigns.isEmpty()) {
+                    item {
+                        QlarityCard(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = "No campaigns found for this filter.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = sem.muted
+                            )
+                        }
+                    }
+                } else {
+                    items(liveCampaigns, key = { "${it.brand}|${it.campaign}" }) { c ->
+                        QlarityCard {
+                            Column {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(c.campaign.ifBlank { "Unnamed campaign" }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            text = c.brand.ifBlank { "Unmapped brand" },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = sem.muted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    StatusPill(stringResource(R.string.live_badge), sem.good, sem.goodSoft)
+                                }
+                                HorizontalDivider(color = sem.border, modifier = Modifier.padding(vertical = 10.dp))
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    MetricMini("Spend", QlarityFormat.currencyCompact(c.spend, sym))
+                                    MetricMini("Meta", QlarityFormat.int(c.metaLeads))
+                                    MetricMini(liveDashboard.crmName, QlarityFormat.int(c.crm))
+                                    MetricMini("QL", QlarityFormat.int(c.ql))
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text("CPQL", style = MaterialTheme.typography.labelSmall, color = sem.muted)
+                                        StatusPill(
+                                            QlarityFormat.currencyExact(c.cpql, sym),
+                                            MaterialTheme.colorScheme.onSurfaceVariant,
+                                            MaterialTheme.colorScheme.surfaceVariant
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "CPL ${QlarityFormat.currencyExact(c.cpl, sym)} · CTR ${QlarityFormat.pct(c.ctr?.times(100.0))} · Impressions ${QlarityFormat.int(c.impressions)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = sem.muted
+                                )
+                            }
+                        }
+                    }
+                }
+            } else if (uiState.adRows.isEmpty()) {
+                item {
+                    QlarityCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 14.dp)
+                        ) {
+                            Icon(Icons.Filled.Campaign, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(38.dp))
+                            Text("No campaigns loaded", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = "Sign in on the Live tab to inspect live workspace campaigns, or tap + to log a local campaign row.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = sem.muted
+                            )
+                            Button(onClick = onGoLive, modifier = Modifier.testTag("campaigns_go_live_btn")) {
+                                Text(stringResource(R.string.empty_go_live))
+                            }
+                        }
+                    }
+                }
+            } else {
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        KpiTile(
+                            label = "Ad spend",
+                            value = QlarityFormat.currencyCompact(snapshot.kpis.spend, sym),
+                            modifier = Modifier.weight(1f)
                         )
+                        KpiTile(
+                            label = "CTR",
+                            value = QlarityFormat.pct(snapshot.kpis.ctrPct),
+                            subtitle = "CPC ${QlarityFormat.currencyExact(snapshot.kpis.cpc, sym)}",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                item {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = { Text(stringResource(R.string.campaigns_search_hint)) },
+                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("campaigns_search_input")
+                    )
+                }
+
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("All", "Meta Ads", "Google Ads").forEach { ch ->
+                            FilterChip(
+                                selected = channelFilter == ch,
+                                onClick = { channelFilter = ch },
+                                label = { Text(ch) },
+                                modifier = Modifier.testTag("campaigns_filter_${ch.lowercase().replace(" ", "_")}")
+                            )
+                        }
+                    }
+                }
+
+                item {
+                    Text("Campaign totals", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
+                }
+
+                items(
+                    snapshot.campaigns.filter {
+                        (channelFilter == "All" || it.channel == channelFilter) &&
+                            (query.isBlank() || it.campaign.contains(query, true) || it.accountName.contains(query, true))
+                    },
+                    key = { "${it.campaign}|${it.channel}|${it.brand}" }
+                ) { c ->
+                    QlarityCard {
+                        Column {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(c.campaign, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        text = "${c.brand} · ${c.accountName}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = sem.muted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                StatusPill(
+                                    text = if (c.channel.startsWith("Meta")) "Meta" else "Google",
+                                    textColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    backgroundColor = MaterialTheme.colorScheme.surfaceVariant
+                                )
+                            }
+                            HorizontalDivider(color = sem.border, modifier = Modifier.padding(vertical = 10.dp))
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                MetricMini("Spend", QlarityFormat.currencyCompact(c.spend, sym))
+                                MetricMini("Leads", QlarityFormat.int(c.leads))
+                                MetricMini("CPL", QlarityFormat.currencyExact(c.cpl, sym))
+                                MetricMini("QL", QlarityFormat.int(c.ql))
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text("CPQL", style = MaterialTheme.typography.labelSmall, color = sem.muted)
+                                    StatusPill(
+                                        QlarityFormat.currencyExact(c.cpql, sym),
+                                        MaterialTheme.colorScheme.onSurfaceVariant,
+                                        MaterialTheme.colorScheme.surfaceVariant
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "CTR ${QlarityFormat.pct(c.ctrPct)} · CPC ${QlarityFormat.currencyExact(c.cpc, sym)} · Impressions ${QlarityFormat.int(c.impressions)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = sem.muted
+                            )
+                        }
                     }
                 }
             }
 
-            // Summary cards per campaign
-            item {
-                Text("Campaign totals", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
-            }
+            if (filteredRows.isNotEmpty()) {
+                item {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text("Local ad rows (editable)", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
+                }
 
-            items(
-                snapshot.campaigns.filter {
-                    (channelFilter == "All" || it.channel == channelFilter) &&
-                        (query.isBlank() || it.campaign.contains(query, true) || it.accountName.contains(query, true))
-                },
-                key = { "${it.campaign}|${it.channel}|${it.brand}" }
-            ) { c ->
-                val cpqlVal = c.cpql
-                val cpqlColor = when {
-                    cpqlVal == null -> sem.muted
-                    cpqlVal <= 1050 -> sem.good
-                    cpqlVal <= 1250 -> sem.warn
-                    else -> sem.bad
-                }
-                val cpqlBg = when {
-                    cpqlVal == null -> MaterialTheme.colorScheme.surfaceVariant
-                    cpqlVal <= 1050 -> sem.goodSoft
-                    cpqlVal <= 1250 -> sem.warnSoft
-                    else -> sem.badSoft
-                }
-                QlarityCard {
-                    Column {
+                items(filteredRows, key = { it.id }) { row ->
+                    QlarityCard {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.Top
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(c.campaign, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(row.ad, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
-                                    text = "${c.brand} · ${c.accountName}",
+                                    text = "${row.campaign} · ${QlarityFormat.currencyCompact(row.spend, sym)} · ${QlarityFormat.int(row.results)} leads",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = sem.muted,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                if (row.isExcluded) {
+                                    Text(
+                                        text = "Results excluded (spend kept)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = sem.warn
+                                    )
+                                }
                             }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            StatusPill(
-                                text = if (c.channel.startsWith("Meta")) "Meta" else "Google",
-                                textColor = if (c.channel.startsWith("Meta")) MetaBlue else sem.amberText,
-                                backgroundColor = if (c.channel.startsWith("Meta")) MetaBlue.copy(alpha = 0.12f) else sem.amberSoft
-                            )
-                        }
-                        HorizontalDivider(color = sem.border, modifier = Modifier.padding(vertical = 10.dp))
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            MetricMini("Spend", QlarityFormat.currencyCompact(c.spend, sym))
-                            MetricMini("Leads", QlarityFormat.int(c.leads))
-                            MetricMini("CPL", QlarityFormat.currencyExact(c.cpl, sym))
-                            MetricMini("QL", QlarityFormat.int(c.ql))
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text("CPQL", style = MaterialTheme.typography.labelSmall, color = sem.muted)
-                                StatusPill(QlarityFormat.currencyExact(c.cpql, sym), cpqlColor, cpqlBg)
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "CTR ${QlarityFormat.pct(c.ctrPct)} · CPC ${QlarityFormat.currencyExact(c.cpc, sym)} · Impressions ${QlarityFormat.int(c.impressions)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = sem.muted
-                        )
-                    }
-                }
-            }
-
-            // Underlying Ad Rows (with CRUD controls)
-            item {
-                Spacer(modifier = Modifier.height(6.dp))
-                Text("Ad rows (editable)", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
-            }
-
-            items(filteredRows, key = { it.id }) { row ->
-                QlarityCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(row.ad, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                text = "${row.campaign} · ${QlarityFormat.currencyCompact(row.spend, sym)} · ${QlarityFormat.int(row.results)} leads",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = sem.muted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (row.isExcluded) {
-                                Text(
-                                    text = "Results excluded (spend kept)",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = sem.warn
+                            IconButton(
+                                onClick = { onToggleExcluded(row) },
+                                modifier = Modifier.testTag("toggle_exclude_${row.id}")
+                            ) {
+                                Icon(
+                                    imageVector = if (row.isExcluded) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                    contentDescription = if (row.isExcluded) "Include results" else "Exclude results",
+                                    tint = if (row.isExcluded) sem.warn else sem.muted,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
-                        }
-                        IconButton(
-                            onClick = { onToggleExcluded(row) },
-                            modifier = Modifier.testTag("toggle_exclude_${row.id}")
-                        ) {
-                            Icon(
-                                imageVector = if (row.isExcluded) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                                contentDescription = if (row.isExcluded) "Include results" else "Exclude results",
-                                tint = if (row.isExcluded) sem.warn else sem.muted,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        IconButton(
-                            onClick = { onDeleteAdRow(row.id) },
-                            modifier = Modifier.testTag("delete_ad_${row.id}")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.DeleteOutline,
-                                contentDescription = stringResource(R.string.cd_delete),
-                                tint = sem.bad,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            IconButton(
+                                onClick = { onDeleteAdRow(row.id) },
+                                modifier = Modifier.testTag("delete_ad_${row.id}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.DeleteOutline,
+                                    contentDescription = stringResource(R.string.cd_delete),
+                                    tint = sem.bad,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -281,6 +396,7 @@ fun CampaignsScreen(
 
     if (showAddDialog) {
         AddAdRowDialog(
+            activeMonth = snapshot.activeMonth,
             brands = uiState.brands.map { it.name },
             onDismiss = { showAddDialog = false },
             onSave = {
@@ -302,17 +418,17 @@ private fun MetricMini(label: String, value: String) {
 
 @Composable
 private fun AddAdRowDialog(
+    activeMonth: String,
     brands: List<String>,
     onDismiss: () -> Unit,
     onSave: (AdRowEntity) -> Unit
 ) {
-    var campaign by remember { mutableStateOf("Retargeting · New Offer") }
-    var adName by remember { mutableStateOf("Launch Reel v1") }
-    var spendText by remember { mutableStateOf("25000") }
-    var leadsText by remember { mutableStateOf("80") }
+    var campaign by remember { mutableStateOf("") }
+    var adName by remember { mutableStateOf("") }
+    var spendText by remember { mutableStateOf("") }
+    var leadsText by remember { mutableStateOf("") }
+    var brandText by remember { mutableStateOf(brands.firstOrNull().orEmpty()) }
     var isMeta by remember { mutableStateOf(true) }
-    val defaultBrand = brands.firstOrNull() ?: "Brand A Realty"
-    var brand by remember { mutableStateOf(defaultBrand) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -323,20 +439,56 @@ private fun AddAdRowDialog(
                     FilterChip(selected = isMeta, onClick = { isMeta = true }, label = { Text("Meta Ads") })
                     FilterChip(selected = !isMeta, onClick = { isMeta = false }, label = { Text("Google Ads") })
                 }
-                OutlinedTextField(value = campaign, onValueChange = { campaign = it }, label = { Text("Campaign") }, singleLine = true)
-                OutlinedTextField(value = adName, onValueChange = { adName = it }, label = { Text("Ad name") }, singleLine = true)
+                OutlinedTextField(
+                    value = campaign,
+                    onValueChange = { campaign = it },
+                    label = { Text("Campaign") },
+                    placeholder = { Text("Campaign name") },
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = adName,
+                    onValueChange = { adName = it },
+                    label = { Text("Ad name") },
+                    placeholder = { Text("Creative or ad name") },
+                    singleLine = true
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = spendText, onValueChange = { spendText = it }, label = { Text("Spend") }, singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = leadsText, onValueChange = { leadsText = it }, label = { Text("Leads") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(
+                        value = spendText,
+                        onValueChange = { spendText = it },
+                        label = { Text("Spend") },
+                        placeholder = { Text("0") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = leadsText,
+                        onValueChange = { leadsText = it },
+                        label = { Text("Leads") },
+                        placeholder = { Text("0") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    brands.take(3).forEach { b ->
-                        FilterChip(
-                            selected = brand == b,
-                            onClick = { brand = b },
-                            label = { Text(b.substringBefore(" "), maxLines = 1) }
-                        )
+                if (brands.isNotEmpty()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        brands.take(3).forEach { b ->
+                            FilterChip(
+                                selected = brandText == b,
+                                onClick = { brandText = b },
+                                label = { Text(b.substringBefore(" "), maxLines = 1) }
+                            )
+                        }
                     }
+                } else {
+                    OutlinedTextField(
+                        value = brandText,
+                        onValueChange = { brandText = it },
+                        label = { Text("Brand") },
+                        placeholder = { Text("Brand name") },
+                        singleLine = true
+                    )
                 }
             }
         },
@@ -352,14 +504,14 @@ private fun AddAdRowDialog(
                             campaign = campaign.trim().ifBlank { "Manual Campaign" },
                             adset = "Manual Ad Set",
                             ad = adName.trim().ifBlank { "Manual Ad" },
-                            monthKey = "2026-11",
-                            day = "2026-11-30",
+                            monthKey = activeMonth,
+                            day = LocalDate.now().toString(),
                             spend = spend,
                             results = leads,
                             resultIndicator = "actions:lead",
-                            impressions = (spend * 3.5).toLong().coerceAtLeast(100),
-                            clicks = (leads * 11).toLong().coerceAtLeast(10),
-                            brand = brand
+                            impressions = 0L,
+                            clicks = 0L,
+                            brand = brandText.trim().ifBlank { "Unmapped" }
                         )
                     )
                 },

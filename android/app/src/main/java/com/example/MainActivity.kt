@@ -8,7 +8,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -302,13 +301,19 @@ private fun QlarityShell(
                         CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                     }
                 } else {
-                  Column(modifier = Modifier.widthIn(max = 860.dp).fillMaxHeight()) {
-                    if (currentDest != null && !currentDest.hasRoute<LiveRoute>()) SampleDataBanner()
-                    NavHost(
-                        navController = navController,
-                        startDestination = LiveRoute,
-                        modifier = Modifier.weight(1f)
-                    ) {
+                    val goLive: () -> Unit = {
+                        navController.navigate(LiveRoute) {
+                            popUpTo(LiveRoute) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    }
+                    Column(modifier = Modifier.widthIn(max = 860.dp).fillMaxHeight()) {
+                        NavHost(
+                            navController = navController,
+                            startDestination = LiveRoute,
+                            modifier = Modifier.weight(1f)
+                        ) {
                         composable<LiveRoute> {
                             LiveScreen(
                                 state = liveState,
@@ -325,6 +330,7 @@ private fun QlarityShell(
                             OverviewScreen(
                                 uiState = uiState,
                                 snapshot = snap,
+                                liveDashboard = liveState.data,
                                 onSelectBrand = vm::selectBrand,
                                 onOpenAskQlarity = { showAskSheet = true },
                                 onOpenAlerts = {
@@ -332,25 +338,30 @@ private fun QlarityShell(
                                         popUpTo(LiveRoute) { saveState = true }
                                         launchSingleTop = true
                                     }
-                                }
+                                },
+                                onGoLive = goLive
                             )
                         }
                         composable<CampaignsRoute> {
                             CampaignsScreen(
                                 uiState = uiState,
                                 snapshot = snap,
+                                liveDashboard = liveState.data,
                                 onSaveAdRow = vm::saveAdRow,
                                 onToggleExcluded = vm::toggleAdRowExcluded,
-                                onDeleteAdRow = vm::deleteAdRow
+                                onDeleteAdRow = vm::deleteAdRow,
+                                onGoLive = goLive
                             )
                         }
                         composable<LeadsRoute> {
                             LeadsScreen(
                                 uiState = uiState,
                                 snapshot = snap,
+                                liveDashboard = liveState.data,
                                 onSaveLead = vm::saveLead,
                                 onUpdateLeadStatus = vm::updateLeadStatus,
-                                onDeleteLead = vm::deleteLead
+                                onDeleteLead = vm::deleteLead,
+                                onGoLive = goLive
                             )
                         }
                         composable<SuiteRoute> { entry ->
@@ -359,58 +370,50 @@ private fun QlarityShell(
                             SuiteScreen(
                                 uiState = uiState,
                                 snapshot = snap,
+                                liveDashboard = liveState.data,
                                 initialTab = tab,
                                 onSelectAttributionModel = vm::selectAttributionModel,
                                 onPacingDeltaChange = vm::setPacingDelta,
                                 onUpdateAlertStatus = vm::updateAlertStatus,
-                                onToggleGuardrail = vm::toggleGuardrail
+                                onToggleGuardrail = vm::toggleGuardrail,
+                                onGoLive = goLive
                             )
                         }
                         composable<SettingsRoute> {
                             SettingsScreen(
                                 uiState = uiState,
+                                liveState = liveState,
                                 onToggleDarkMode = vm::toggleDarkMode,
                                 onSaveWorkspace = vm::saveWorkspaceSettings,
                                 onSaveBrand = vm::saveBrand,
                                 onDeleteBrand = vm::deleteBrand,
                                 onToggleStatusSale = vm::toggleStatusSale,
                                 onCycleStatusKind = vm::cycleStatusKind,
-                                onResetDemo = vm::resetSampleData
+                                onClearLocalData = vm::clearLocalData,
+                                onGoLive = goLive
                             )
                         }
                     }
-                  }
+                    }
                 }
             }
         }
     }
 
     if (showAskSheet) {
+        val hasData = liveState.data != null || uiState.adRows.isNotEmpty() || uiState.leads.isNotEmpty()
         AskQlaritySheet(
             messages = uiState.chatMessages,
             isThinking = uiState.isAiThinking,
             streamingText = uiState.streamingText,
             aiError = uiState.aiError,
-            isLiveAiEnabled = uiState.isLiveAiEnabled,
-            onAsk = vm::askQlarity,
-            onGenerateDigest = vm::generateMorningDigest,
+            hasWorkspaceData = hasData,
+            workspaceLabel = liveState.data?.workspaceName,
+            onAsk = { q -> vm.askQlarity(q, liveState.data) },
+            onGenerateDigest = { vm.generateMorningDigest(liveState.data) },
             onClearChat = vm::clearChat,
             onDismissError = vm::clearAiError,
             onDismiss = { showAskSheet = false }
         )
     }
-}
-
-/** The other tabs still run on the app's built-in sample data; say so, so nobody reads them as the workspace's figures. */
-@Composable
-private fun SampleDataBanner() {
-    Text(
-        text = stringResource(R.string.sample_data_banner),
-        style = MaterialTheme.typography.labelMedium,
-        color = Navy,
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(Amber.copy(alpha = 0.35f))
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-    )
 }
