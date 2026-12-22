@@ -185,6 +185,23 @@ test("collector: only listed sites; phone stored as a hash, never raw", async ()
   assert.ok(!/98765/.test(JSON.stringify(posted)), "raw phone never stored");
 });
 
+test("Android APK: downloads/qlarity-android.apk on the website is found (Vercel functions can't read site files); other hosts never asked", async () => {
+  const H = require("../api/suite.js"), of = global.fetch, seen = []; let have = true;
+  global.fetch = async (u, o) => { seen.push(o.method + " " + u); return { status: have ? 200 : 404, headers: { get: (k) => ({ "content-length": have ? "23500000" : "10",
+    "content-type": have ? "application/vnd.android.package-archive" : "text/html", "last-modified": "Tue, 22 Dec 2026 10:00:00 GMT" })[k] } }; };
+  const call = (op, host) => new Promise((ok) => { const res = { statusCode: 200, h: {}, setHeader(k, v) { this.h[k.toLowerCase()] = v; }, getHeader(k) { return this.h[k.toLowerCase()]; },
+    writeHead(c, h) { this.statusCode = c; Object.assign(this.h, h || {}); }, end(b) { ok({ code: this.statusCode, h: this.h, body: b ? String(b) : "" }); } };
+    H({ method: "GET", query: { op }, headers: { host } }, res); });
+  const app = process.env.APP_URL, apk = process.env.ANDROID_APK_URL; delete process.env.APP_URL; delete process.env.ANDROID_APK_URL;
+  try {
+    const j = JSON.parse((await call("app-version", "www.getqlarity.online")).body);
+    assert.ok(j.apkAvailable && j.downloadUrl === "/api/suite?op=apk" && j.fileSizeBytes === 23500000 && j.updatedAt === "2026-12-22T10:00:00.000Z");
+    const r = await call("apk", "www.getqlarity.online"); assert.strictEqual(r.code, 302); assert.strictEqual(r.h.location, "/downloads/qlarity-android.apk");
+    assert.deepStrictEqual(seen, ["HEAD https://www.getqlarity.online/downloads/qlarity-android.apk"], "looked up once, then remembered");
+    have = false; assert.strictEqual(JSON.parse((await call("app-version", "evil.example.com")).body).apkAvailable, false); assert.strictEqual(seen.length, 1, "a foreign host is never called");
+  } finally { global.fetch = of; if (app !== undefined) process.env.APP_URL = app; if (apk !== undefined) process.env.ANDROID_APK_URL = apk; }
+});
+
 (async () => {
   for (const [name, fn] of tests) {
     try { await DB.withOrg(ORG, fn); passed++; console.log("✓ " + name); } catch (e) { console.log("✗ " + name + "\n   " + e.message); }

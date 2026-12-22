@@ -35,13 +35,40 @@ function findLocalApk() {
   return null;
 }
 
-function appReleaseInfo() {
+/* On Vercel a function can't read the website's files, so downloads/qlarity-android.apk is looked up as a page of the site itself
+   (a HEAD request to this deployment, own host only; remembered for a minute). Locally (npm start) the file is read directly. */
+const APK_PATH = "/downloads/qlarity-android.apk";
+let siteApkMemo = { at: 0, origin: "", v: null };
+function siteOrigin(req) {
+  const h = String((req && req.headers && (req.headers["x-forwarded-host"] || req.headers.host)) || "").split(",")[0].trim().toLowerCase();
+  if (/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(h)) return "http://" + h;
+  if (/^[a-z0-9.-]+(:\d+)?$/.test(h) && (h === "getqlarity.online" || /\.getqlarity\.online$/.test(h) || /\.vercel\.app$/.test(h))) return "https://" + h;
+  const app = String(process.env.APP_URL || "").trim().replace(/\/+$/, "");
+  return /^https:\/\/[^\s/]+$/i.test(app) ? app : "";
+}
+async function siteApk(req) {
+  const origin = siteOrigin(req); if (!origin) return null;
+  if (siteApkMemo.origin === origin && Date.now() - siteApkMemo.at < 60000) return siteApkMemo.v;
+  let v = null;
+  try {
+    const r = await fetch(origin + APK_PATH, { method: "HEAD", redirect: "manual", signal: AbortSignal.timeout(4000) });
+    const size = +r.headers.get("content-length") || 0, type = String(r.headers.get("content-type") || "");
+    if (r.status === 200 && size > 100000 && !/text\/html/i.test(type)) {
+      const lm = Date.parse(r.headers.get("last-modified") || "");
+      v = { url: APK_PATH, size, mtime: isFinite(lm) ? new Date(lm).toISOString() : null };
+    }
+  } catch (e) { v = null; }
+  siteApkMemo = { at: Date.now(), origin, v };
+  return v;
+}
+
+async function appReleaseInfo(req) {
   const codeRaw = parseInt(process.env.ANDROID_VERSION_CODE || "", 10);
   const versionCode = isFinite(codeRaw) && codeRaw > 0 ? codeRaw : DEFAULT_ANDROID_VERSION_CODE;
   const versionName = String(process.env.ANDROID_VERSION_NAME || DEFAULT_ANDROID_VERSION_NAME).trim() || DEFAULT_ANDROID_VERSION_NAME;
   const envUrl = String(process.env.ANDROID_APK_URL || "").trim();
   const validEnvUrl = /^https?:\/\/\S+$/i.test(envUrl) ? envUrl : "";
-  const local = validEnvUrl ? null : findLocalApk();
+  const local = validEnvUrl ? null : (findLocalApk() || (await siteApk(req)));
   const apkAvailable = !!(validEnvUrl || local);
   const releaseNotes = String(process.env.ANDROID_RELEASE_NOTES || DEFAULT_ANDROID_RELEASE_NOTES).trim();
   return {
@@ -58,7 +85,7 @@ function appReleaseInfo() {
   };
 }
 
-function serveApk(req, res) {
+async function serveApk(req, res) {
   const envUrl = String(process.env.ANDROID_APK_URL || "").trim();
   if (/^https?:\/\/\S+$/i.test(envUrl)) {
     res.statusCode = 302;
@@ -68,9 +95,11 @@ function serveApk(req, res) {
   }
   const local = findLocalApk();
   if (!local) {
+    const site = await siteApk(req);   // published with the website: send the browser / app straight to it
+    if (site) { res.statusCode = 302; res.setHeader("location", site.url); res.setHeader("cache-control", "no-store"); return res.end(); }
     return D.send(res, 404, { error: "No APK file is published on this server yet. Set ANDROID_APK_URL in Vercel or place a release build at downloads/qlarity-android.apk." });
   }
-  const info = appReleaseInfo();
+  const info = await appReleaseInfo(req);
   const safeVer = info.versionName.replace(/[^a-zA-Z0-9._-]/g, "");
   res.statusCode = 200;
   res.setHeader("content-type", "application/vnd.android.package-archive");
@@ -132,8 +161,8 @@ module.exports = D.logged("suite", async function handler(req, res) {
     if (op === "cron") return await cron(req, res, String(req.query.mode || ""));
     if (op === "mcp") return await require("./_mcp").handle(req, res);
     if (op === "ext") return await ext(req, res);
-    if (op === "app-version") return D.send(res, 200, appReleaseInfo(), Object.assign({ "cache-control": "no-store" }, CORS));
-    if (op === "apk") return serveApk(req, res);
+    if (op === "app-version") return D.send(res, 200, await appReleaseInfo(req), Object.assign({ "cache-control": "no-store" }, CORS));
+    if (op === "apk") return await serveApk(req, res);
 
     const me = await D.auth(req);
     if (me.error) return D.send(res, me.status, { error: me.error });
@@ -146,7 +175,7 @@ module.exports = D.logged("suite", async function handler(req, res) {
         case "attribution": return D.send(res, 200, await U.attribution(S, opt));
         case "trend": return D.send(res, 200, await U.trend(S, opt));
         case "mobile": {
-          const rel = appReleaseInfo();
+          const rel = await appReleaseInfo(req);
           const mob = await U.mobile(S, opt);
           return D.send(res, 200, Object.assign({
             workspace: { name: D.orgName(), currency: D.currency(), crm: D.crm(), role: me.role, plan: me.plan.label, readOnly: !!me.plan.expired },
