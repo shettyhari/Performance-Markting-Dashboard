@@ -71,7 +71,10 @@ data class LiveSourceStat(
     val sharePct: Double?,
     val qlRate: Double?,
     val junkRate: Double?,
-    val rawSources: List<String> = emptyList()
+    val rawSources: List<String> = emptyList(),
+    val dataSource: String = "crm",
+    val leads: Double = crm.toDouble(),
+    val metaLeads: Double? = null
 )
 
 data class LiveBrandSources(
@@ -241,6 +244,26 @@ class QlarityLiveApi(private val baseUrl: String = QLARITY_BASE_URL) {
                 reportBuilder = it.optBoolean("reportBuilder", false)
             )
         }
+        val campaigns = o.optJSONArray("campaigns").objects().map(::stats)
+        val rawSources = o.optJSONArray("sources").objects().map(::sourceStat)
+        val rawSourcesByBrand = o.optJSONArray("sourcesByBrand").objects().map { b ->
+            LiveBrandSources(
+                brand = b.str("brand"),
+                sources = b.optJSONArray("sources").objects().map(::sourceStat)
+            )
+        }
+        val activeBrand = o.str("brand")
+        val listedBrands = o.optJSONArray("listedBrands").strings()
+        val listedSet = listedBrands.toSet()
+        val relevantCampaigns = if (activeBrand.isNotBlank()) {
+            campaigns.filter { it.brand == activeBrand }
+        } else if (listedSet.isNotEmpty()) {
+            campaigns.filter { it.brand in listedSet }
+        } else {
+            campaigns
+        }
+        val sources = reconcileMetaWhatsAppSources(rawSources, relevantCampaigns)
+        val sourcesByBrand = reconcileSourcesByBrand(rawSourcesByBrand, relevantCampaigns, activeBrand, listedBrands)
         return LiveDashboard(
             workspaceName = ws.str("name"),
             currency = ws.str("currency").ifBlank { "INR" },
@@ -250,13 +273,13 @@ class QlarityLiveApi(private val baseUrl: String = QLARITY_BASE_URL) {
             readOnly = ws.optBoolean("readOnly", false),
             from = o.str("from"),
             to = o.str("to"),
-            brand = o.str("brand"),
-            listedBrands = o.optJSONArray("listedBrands").strings(),
+            brand = activeBrand,
+            listedBrands = listedBrands,
             salesConfigured = o.optBoolean("salesConfigured", false),
             total = stats(o.optJSONObject("total") ?: JSONObject()),
             brands = o.optJSONArray("brands").objects().map(::stats),
             outsideListedBrands = o.optJSONArray("outsideListedBrands").objects().map(::stats),
-            campaigns = o.optJSONArray("campaigns").objects().map(::stats),
+            campaigns = campaigns,
             trend = o.optJSONArray("trend").objects().map {
                 LiveTrendPoint(
                     day = it.str("period"),
@@ -270,13 +293,8 @@ class QlarityLiveApi(private val baseUrl: String = QLARITY_BASE_URL) {
             statuses = o.optJSONArray("statuses").objects().map {
                 LiveStatus(it.str("status"), it.optInt("n"), it.str("kind"))
             },
-            sources = o.optJSONArray("sources").objects().map(::sourceStat),
-            sourcesByBrand = o.optJSONArray("sourcesByBrand").objects().map { b ->
-                LiveBrandSources(
-                    brand = b.str("brand"),
-                    sources = b.optJSONArray("sources").objects().map(::sourceStat)
-                )
-            },
+            sources = sources,
+            sourcesByBrand = sourcesByBrand,
             lastMetaSync = sync.str("meta").ifBlank { null },
             lastCrmSync = sync.str("crm").ifBlank { null },
             definitions = o.str("definitions"),
@@ -286,18 +304,153 @@ class QlarityLiveApi(private val baseUrl: String = QLARITY_BASE_URL) {
         )
     }
 
-    private fun sourceStat(o: JSONObject) = LiveSourceStat(
-        key = o.str("key"),
-        label = o.str("label").ifBlank { o.str("key") },
-        crm = o.optInt("crm"),
-        ql = o.optInt("ql"),
-        junk = o.optInt("junk"),
-        won = o.num("won")?.toInt(),
-        sharePct = o.num("sharePct"),
-        qlRate = o.num("qlRate"),
-        junkRate = o.num("junkRate"),
-        rawSources = o.optJSONArray("rawSources").strings()
-    )
+    private fun reconcileMetaWhatsAppSources(
+        serverSources: List<LiveSourceStat>,
+        campaigns: List<LiveStats>
+    ): List<LiveSourceStat> {
+        // Updated backend explicitly marks WhatsApp with dataSource = "meta" and metaLeads (including 0.0)
+        val existingWa = serverSources.firstOrNull { it.key == "whatsapp" }
+        if (existingWa != null && (existingWa.dataSource == "meta" && existingWa.metaLeads != null)) {
+            return serverSources
+        }
+
+        val metaWaLeads = campaigns
+            .filter { com.example.domain.AnalyticsEngine.isMetaWhatsAppName(it.campaign) }
+            .sumOf { it.metaLeads }
+
+        if (serverSources.isNotEmpty()) {
+            val baseRows = if (existingWa != null) {
+                serverSources
+            } else {
+                serverSources + LiveSourceStat(
+                    key = "whatsapp",
+                    label = "WhatsApp",
+                    crm = 0,
+                    ql = 0,
+                    junk = 0,
+                    won = null,
+                    sharePct = null,
+                    qlRate = null,
+                    junkRate = null,
+                    dataSource = "meta",
+                    leads = metaWaLeads,
+                    metaLeads = metaWaLeads
+                )
+            }
+            val updated = baseRows.map { row ->
+                if (row.key == "whatsapp") {
+                    row.copy(
+                        dataSource = "meta",
+                        leads = metaWaLeads,
+                        metaLeads = metaWaLeads
+                    )
+                } else {
+                    row.copy(
+                        dataSource = "crm",
+                        leads = row.crm.toDouble()
+                    )
+                }
+            }
+            val totalVol = updated.sumOf { it.leads }
+            return updated.map { row ->
+                row.copy(sharePct = if (totalVol > 0.0) row.leads / totalVol else null)
+            }
+        }
+
+        // Legacy server with no `sources` array at all: derive from campaign rows honestly
+        if (campaigns.isEmpty()) return emptyList()
+        val buckets = listOf("leadform" to "Lead form", "landing" to "Landing page", "whatsapp" to "WhatsApp")
+        val grouped = campaigns.groupBy { com.example.domain.AnalyticsEngine.classifyCampaignBucket(it.campaign) }
+        val rows = buckets.map { (key, label) ->
+            val list = grouped[key].orEmpty()
+            val crm = list.sumOf { it.crm }
+            val ql = list.sumOf { it.ql }
+            val junk = list.sumOf { it.junk }
+            val wonKnown = list.any { it.won != null }
+            val won = if (wonKnown) list.sumOf { it.won ?: 0 } else null
+            val isWa = key == "whatsapp"
+            val vol = if (isWa) metaWaLeads else crm.toDouble()
+            LiveSourceStat(
+                key = key,
+                label = label,
+                crm = crm,
+                ql = ql,
+                junk = junk,
+                won = won,
+                sharePct = null,
+                qlRate = if (crm > 0) ql.toDouble() / crm else null,
+                junkRate = if (crm > 0) junk.toDouble() / crm else null,
+                rawSources = emptyList(),
+                dataSource = if (isWa) "meta" else "crm",
+                leads = vol,
+                metaLeads = if (isWa) metaWaLeads else null
+            )
+        }
+        val totalVol = rows.sumOf { it.leads }
+        return rows.map { row ->
+            row.copy(sharePct = if (totalVol > 0.0) row.leads / totalVol else null)
+        }
+    }
+
+    private fun reconcileSourcesByBrand(
+        serverByBrand: List<LiveBrandSources>,
+        campaigns: List<LiveStats>,
+        activeBrand: String,
+        listedBrands: List<String>
+    ): List<LiveBrandSources> {
+        val campsByBrand = campaigns.groupBy { it.brand }
+        if (serverByBrand.isNotEmpty()) {
+            val map = serverByBrand.associateBy { it.brand }.toMutableMap()
+            // Include any brand that only has Meta WhatsApp campaigns on an older server
+            val candidateBrands = if (activeBrand.isNotBlank()) listOf(activeBrand) else listedBrands
+            candidateBrands.forEach { b ->
+                val bWa = campsByBrand[b].orEmpty()
+                    .filter { com.example.domain.AnalyticsEngine.isMetaWhatsAppName(it.campaign) }
+                    .sumOf { it.metaLeads }
+                if (!map.containsKey(b) && bWa > 0.0) {
+                    map[b] = LiveBrandSources(b, emptyList())
+                }
+            }
+            return map.values.map { bs ->
+                LiveBrandSources(
+                    brand = bs.brand,
+                    sources = reconcileMetaWhatsAppSources(bs.sources, campsByBrand[bs.brand].orEmpty())
+                )
+            }
+        }
+        val brandOrder = if (activeBrand.isNotBlank()) listOf(activeBrand) else listedBrands
+        return brandOrder
+            .filter { !campsByBrand[it].isNullOrEmpty() }
+            .map { b ->
+                LiveBrandSources(
+                    brand = b,
+                    sources = reconcileMetaWhatsAppSources(emptyList(), campsByBrand[b].orEmpty())
+                )
+            }
+    }
+
+    private fun sourceStat(o: JSONObject): LiveSourceStat {
+        val crm = o.optInt("crm")
+        val key = o.str("key")
+        val metaLeads = o.num("metaLeads")
+        val dataSource = o.str("dataSource").ifBlank { if (key == "whatsapp" && metaLeads != null) "meta" else "crm" }
+        val leads = o.num("leads") ?: (if (key == "whatsapp" && metaLeads != null) metaLeads else crm.toDouble())
+        return LiveSourceStat(
+            key = key,
+            label = o.str("label").ifBlank { key },
+            crm = crm,
+            ql = o.optInt("ql"),
+            junk = o.optInt("junk"),
+            won = o.num("won")?.toInt(),
+            sharePct = o.num("sharePct"),
+            qlRate = o.num("qlRate"),
+            junkRate = o.num("junkRate"),
+            rawSources = o.optJSONArray("rawSources").strings(),
+            dataSource = dataSource,
+            leads = leads,
+            metaLeads = metaLeads
+        )
+    }
 
     private fun stats(o: JSONObject) = LiveStats(
         brand = o.str("brand"),

@@ -63,6 +63,8 @@ import com.example.ui.theme.QlarityThemeExtras
 private data class SourceRowUi(
     val key: String,
     val label: String,
+    val dataSource: String,
+    val leads: Double,
     val crm: Int,
     val ql: Int,
     val junk: Int,
@@ -89,7 +91,7 @@ fun SourcesScreen(
     modifier: Modifier = Modifier
 ) {
     val sem = QlarityThemeExtras.semantic
-    val hasLocalData = uiState.leads.isNotEmpty()
+    val hasLocalData = uiState.leads.isNotEmpty() || uiState.adRows.isNotEmpty()
 
     val liveSourceRows = remember(liveDashboard?.sources) {
         liveDashboard?.sources?.map(::fromLive).orEmpty()
@@ -99,6 +101,8 @@ fun SourcesScreen(
             SourceRowUi(
                 key = s.key,
                 label = s.label,
+                dataSource = s.dataSource,
+                leads = s.leads,
                 crm = s.crm,
                 ql = s.ql,
                 junk = s.junk,
@@ -141,7 +145,7 @@ fun SourcesScreen(
             }
             val rows = liveSourceRows
             val activeLabel = liveDashboard.brand.ifBlank { "All listed brands" }
-            val totalLeads = rows.sumOf { it.crm }
+            val totalLeads = rows.sumOf { it.leads }
 
             item {
                 LiveFilterControls(
@@ -193,7 +197,7 @@ fun SourcesScreen(
                 item {
                     SectionHeader(
                         title = "Contribution & qualification by source",
-                        subtitle = "Share of CRM leads and lead quality for $activeLabel"
+                        subtitle = "Lead form & LP from ${liveDashboard.crmName} · WhatsApp from Meta Ads"
                     )
                 }
 
@@ -224,7 +228,7 @@ fun SourcesScreen(
 
                 item {
                     Text(
-                        text = "Sources are grouped from each CRM lead's source and linked campaign (repeat leads excluded).",
+                        text = "Lead form and Landing page come from CRM leads (repeats excluded). WhatsApp contribution is taken from Meta Ads conversations/leads.",
                         style = MaterialTheme.typography.labelSmall,
                         color = sem.muted
                     )
@@ -269,7 +273,7 @@ fun SourcesScreen(
         } else {
             val rows = localSourceRows
             val activeLabel = uiState.selectedBrand ?: "All listed brands"
-            val totalLeads = rows.sumOf { it.crm }
+            val totalLeads = rows.sumOf { it.leads }
 
             if (uiState.brands.isNotEmpty()) {
                 item {
@@ -295,7 +299,7 @@ fun SourcesScreen(
             item {
                 SectionHeader(
                     title = "Contribution & qualification by source",
-                    subtitle = "Share of CRM leads for $activeLabel"
+                    subtitle = "Lead form & LP from ${snapshot.workspace.crmName} · WhatsApp from Meta Ads"
                 )
             }
 
@@ -313,6 +317,8 @@ fun SourcesScreen(
 private fun fromLive(s: LiveSourceStat) = SourceRowUi(
     key = s.key,
     label = s.label,
+    dataSource = s.dataSource,
+    leads = s.leads,
     crm = s.crm,
     ql = s.ql,
     junk = s.junk,
@@ -345,7 +351,7 @@ private fun sourceIcon(key: String): ImageVector = when (key) {
 private fun SourceContributionOverviewCard(
     title: String,
     subtitle: String,
-    totalLeads: Int,
+    totalLeads: Double,
     crmName: String,
     rows: List<SourceRowUi>
 ) {
@@ -372,15 +378,15 @@ private fun SourceContributionOverviewCard(
                     )
                 }
                 StatusPill(
-                    text = "${QlarityFormat.int(totalLeads)} $crmName",
+                    text = "${QlarityFormat.int(totalLeads)} total",
                     textColor = MaterialTheme.colorScheme.primary,
                     backgroundColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
                 )
             }
 
-            if (totalLeads <= 0) {
+            if (totalLeads <= 0.0) {
                 Text(
-                    text = "No CRM leads recorded in this period.",
+                    text = "No leads recorded in this period.",
                     style = MaterialTheme.typography.bodySmall,
                     color = sem.muted
                 )
@@ -391,10 +397,10 @@ private fun SourceContributionOverviewCard(
                         .height(14.dp)
                         .clip(RoundedCornerShape(999.dp))
                 ) {
-                    rows.filter { it.crm > 0 }.forEach { r ->
+                    rows.filter { it.leads > 0.0 }.forEach { r ->
                         Box(
                             modifier = Modifier
-                                .weight(r.crm.toFloat())
+                                .weight(r.leads.toFloat())
                                 .fillMaxSize()
                                 .background(sourceColor(r.key))
                         )
@@ -410,6 +416,11 @@ private fun SourceContributionOverviewCard(
                 ) {
                     pair.forEach { r ->
                         val color = sourceColor(r.key)
+                        val countNote = if (r.dataSource == "meta") {
+                            "${QlarityFormat.int(r.leads)} Meta Ads" + if (r.crm > 0) " · ${QlarityFormat.int(r.crm)} $crmName" else ""
+                        } else {
+                            "${QlarityFormat.int(r.leads)} $crmName · ${QlarityFormat.int(r.ql)} QL"
+                        }
                         Box(
                             modifier = Modifier
                                 .weight(1f)
@@ -426,7 +437,7 @@ private fun SourceContributionOverviewCard(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "${QlarityFormat.int(r.crm)} leads · ${QlarityFormat.int(r.ql)} QL",
+                                    text = countNote,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = sem.muted,
                                     maxLines = 1,
@@ -450,6 +461,7 @@ private fun SourceDetailCard(
 ) {
     val sem = QlarityThemeExtras.semantic
     val color = sourceColor(row.key)
+    val isMeta = row.dataSource == "meta"
 
     QlarityCard(
         modifier = Modifier
@@ -473,13 +485,29 @@ private fun SourceDetailCard(
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = row.label,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            if (isMeta) {
+                                StatusPill(
+                                    text = "Meta Ads",
+                                    textColor = color,
+                                    backgroundColor = color.copy(alpha = 0.12f)
+                                )
+                            }
+                        }
                         Text(
-                            text = row.label,
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "${QlarityFormat.int(row.crm)} $crmName leads",
+                            text = if (isMeta) {
+                                "${QlarityFormat.int(row.leads)} conversations/leads from Meta Ads"
+                            } else {
+                                "${QlarityFormat.int(row.crm)} $crmName leads"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = sem.muted
                         )
@@ -492,16 +520,19 @@ private fun SourceDetailCard(
                 )
             }
 
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SourceMetric("Qualified", QlarityFormat.int(row.ql), Modifier.weight(1f))
-                SourceMetric("QL rate", QlarityFormat.pct(row.qlRatePct), Modifier.weight(1f))
-                SourceMetric("Junk rate", QlarityFormat.pct(row.junkRatePct), Modifier.weight(1f))
-                if (salesConfigured) {
-                    SourceMetric("Sales", QlarityFormat.int(row.won), Modifier.weight(1f))
-                }
-            }
-
             if (row.crm > 0) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (isMeta) {
+                        SourceMetric("$crmName", QlarityFormat.int(row.crm), Modifier.weight(1f))
+                    }
+                    SourceMetric("Qualified", QlarityFormat.int(row.ql), Modifier.weight(1f))
+                    SourceMetric("QL rate", QlarityFormat.pct(row.qlRatePct), Modifier.weight(1f))
+                    SourceMetric("Junk rate", QlarityFormat.pct(row.junkRatePct), Modifier.weight(1f))
+                    if (salesConfigured && !isMeta) {
+                        SourceMetric("Sales", QlarityFormat.int(row.won), Modifier.weight(1f))
+                    }
+                }
+
                 val other = (row.crm - row.ql - row.junk).coerceAtLeast(0)
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(
@@ -530,12 +561,24 @@ private fun SourceDetailCard(
                         )
                     }
                 }
+            } else if (isMeta) {
+                Text(
+                    text = "Contribution is from Meta Ads data. Qualification (QL / junk) is N/A until WhatsApp leads are tracked in $crmName.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = sem.muted
+                )
+            } else {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SourceMetric("Qualified", QlarityFormat.int(0), Modifier.weight(1f))
+                    SourceMetric("QL rate", "N/A", Modifier.weight(1f))
+                    SourceMetric("Junk rate", "N/A", Modifier.weight(1f))
+                }
             }
 
             if (row.rawSources.isNotEmpty()) {
                 HorizontalDivider(color = sem.border)
                 Text(
-                    text = "Grouped from: ${row.rawSources.joinToString(", ")}",
+                    text = "CRM sources: ${row.rawSources.joinToString(", ")}",
                     style = MaterialTheme.typography.labelSmall,
                     color = sem.muted,
                     maxLines = 2,
@@ -581,7 +624,7 @@ private fun BrandSourceMixComparisonCard(
             }
             items.forEachIndexed { idx, (brand, srcRows) ->
                 if (idx > 0) HorizontalDivider(color = sem.border)
-                val total = srcRows.sumOf { it.crm }
+                val total = srcRows.sumOf { it.leads }
                 val lf = srcRows.firstOrNull { it.key == "leadform" }?.sharePct
                 val lp = srcRows.firstOrNull { it.key == "landing" }?.sharePct
                 val wa = srcRows.firstOrNull { it.key == "whatsapp" }?.sharePct
@@ -606,22 +649,22 @@ private fun BrandSourceMixComparisonCard(
                             modifier = Modifier.weight(1f)
                         )
                         Text(
-                            text = "${QlarityFormat.int(total)} leads",
+                            text = "${QlarityFormat.int(total)} total",
                             style = MaterialTheme.typography.labelSmall,
                             color = sem.muted
                         )
                     }
-                    if (total > 0) {
+                    if (total > 0.0) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(10.dp)
                                 .clip(RoundedCornerShape(999.dp))
                         ) {
-                            srcRows.filter { it.crm > 0 }.forEach { r ->
+                            srcRows.filter { it.leads > 0.0 }.forEach { r ->
                                 Box(
                                     modifier = Modifier
-                                        .weight(r.crm.toFloat())
+                                        .weight(r.leads.toFloat())
                                         .fillMaxSize()
                                         .background(sourceColor(r.key))
                                 )

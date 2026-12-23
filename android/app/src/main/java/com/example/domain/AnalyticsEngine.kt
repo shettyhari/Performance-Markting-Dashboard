@@ -87,7 +87,10 @@ data class SourceBreakdownRow(
     val sharePct: Double?,
     val qlRatePct: Double?,
     val junkRatePct: Double?,
-    val rawSources: List<String> = emptyList()
+    val rawSources: List<String> = emptyList(),
+    val dataSource: String = "crm",
+    val leads: Double = crm.toDouble(),
+    val metaLeads: Double? = null
 )
 
 data class CampaignSummary(
@@ -278,8 +281,13 @@ object AnalyticsEngine {
             )
         }
 
-        // Source-wise breakdown (Lead form, Landing page, WhatsApp, Other)
-        val sourceBuckets = computeSourceBreakdown(listedLeads, qlSet, wonSet, statusMap, salesConfigured)
+        // Source-wise breakdown (Lead form & Landing page from CRM, WhatsApp contribution from Meta Ads)
+        val metaWaLeads = listedAdRows
+            .filter { r ->
+                r.channel == "Meta Ads" && !r.isExcluded && isLeadIndicator(r.resultIndicator) && isMetaWhatsAppAdRow(r)
+            }
+            .sumOf { it.results }
+        val sourceBuckets = computeSourceBreakdown(listedLeads, qlSet, wonSet, statusMap, salesConfigured, metaWaLeads)
 
         // Campaign summary (grouped by campaign + channel + brand)
         val campaigns = listedAdRows
@@ -404,6 +412,31 @@ object AnalyticsEngine {
         )
     }
 
+    private val WA_META_REGEX = Regex(
+        "whatsapp|ctwa|click[_\\s-]*to[_\\s-]*wa|messag|conversation|wtsp|wapp|(?:^|[^a-z0-9])(wa|msg|chat|chats)(?:[^a-z0-9]|$)",
+        RegexOption.IGNORE_CASE
+    )
+
+    fun isMetaWhatsAppName(text: String): Boolean =
+        text.isNotBlank() && WA_META_REGEX.containsMatchIn(text)
+
+    fun classifyCampaignBucket(campaign: String): String {
+        val camp = campaign.lowercase(Locale.ROOT)
+        return when {
+            isMetaWhatsAppName(camp) -> "whatsapp"
+            Regex("landing|(?:^|[^a-z0-9])lp(?:[^a-z0-9]|$)|website|(?:^|[^a-z0-9])web(?:[^a-z0-9]|$)|microsite").containsMatchIn(camp) &&
+                !Regex("lead\\s*form|instant\\s*form").containsMatchIn(camp) -> "landing"
+            Regex("lead\\s*form|instant\\s*form|(?:^|[^a-z0-9])form(?:[^a-z0-9]|$)").containsMatchIn(camp) -> "leadform"
+            else -> "leadform"
+        }
+    }
+
+    private fun isMetaWhatsAppAdRow(r: AdRowEntity): Boolean =
+        isMetaWhatsAppName(r.resultIndicator) ||
+            isMetaWhatsAppName(r.campaign) ||
+            isMetaWhatsAppName(r.adset) ||
+            isMetaWhatsAppName(r.ad)
+
     private fun classifySourceBucket(leadSource: String, campaign: String): String {
         val src = leadSource.lowercase(Locale.ROOT)
         val camp = campaign.lowercase(Locale.ROOT)
@@ -427,16 +460,21 @@ object AnalyticsEngine {
         qlSet: Set<String>,
         wonSet: Set<String>,
         statusMap: Map<String, StatusConfigEntity>,
-        salesConfigured: Boolean
+        salesConfigured: Boolean,
+        metaWaLeads: Double
     ): List<SourceBreakdownRow> {
         val order = listOf("leadform" to "Lead form", "landing" to "Landing page", "whatsapp" to "WhatsApp", "other" to "Other")
         val grouped = leads.groupBy { classifySourceBucket(it.leadSource, it.campaign) }
-        val total = leads.size
+        val totalVol = order.sumOf { (key, _) ->
+            if (key == "whatsapp") metaWaLeads else (grouped[key]?.size ?: 0).toDouble()
+        }
         return order
             .filter { (key, _) -> key != "other" || !grouped[key].isNullOrEmpty() }
             .map { (key, label) ->
                 val list = grouped[key].orEmpty()
                 val crm = list.size
+                val isWa = key == "whatsapp"
+                val vol = if (isWa) metaWaLeads else crm.toDouble()
                 val ql = list.count { it.status.lowercase(Locale.ROOT) in qlSet }
                 val junk = list.count {
                     val sl = it.status.lowercase(Locale.ROOT)
@@ -450,10 +488,13 @@ object AnalyticsEngine {
                     ql = ql,
                     junk = junk,
                     won = won,
-                    sharePct = if (total > 0) (crm.toDouble() / total) * 100.0 else null,
+                    sharePct = if (totalVol > 0) (vol / totalVol) * 100.0 else null,
                     qlRatePct = if (crm > 0) (ql.toDouble() / crm) * 100.0 else null,
                     junkRatePct = if (crm > 0) (junk.toDouble() / crm) * 100.0 else null,
-                    rawSources = list.map { it.leadSource.trim() }.filter { it.isNotBlank() }.distinct().take(5)
+                    rawSources = list.map { it.leadSource.trim() }.filter { it.isNotBlank() }.distinct().take(5),
+                    dataSource = if (isWa) "meta" else "crm",
+                    leads = vol,
+                    metaLeads = if (isWa) metaWaLeads else null
                 )
             }
     }

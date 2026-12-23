@@ -346,12 +346,21 @@ const SOURCE_BUCKETS = [
   { key: "other", label: "Other" }
 ];
 
+const WA_META_RE = /whatsapp|ctwa|click[_\s-]*to[_\s-]*wa|messag|conversation|wtsp|wapp|(?:^|[^a-z0-9])(wa|msg|chat|chats)(?:[^a-z0-9]|$)/i;
+
+function isMetaWhatsAppRow(r) {
+  return WA_META_RE.test(clean(r && r.result_indicator)) ||
+    WA_META_RE.test(clean(r && r.campaign)) ||
+    WA_META_RE.test(clean(r && r.adset)) ||
+    WA_META_RE.test(clean(r && r.ad));
+}
+
 function sourceBucketOf(L, campInd) {
   const src = lc(L && L.lead_source), camp = lc(L && L.campaign), ind = lc(campInd || "");
   if (/whatsapp|\bwa\b|ctwa|cloud\s*api|aisensy|interakt|wati/.test(src)) return "whatsapp";
   if (/lead\s*form|instant\s*form|fb\s*lead|leadgen|lead\s*ad/.test(src)) return "leadform";
   if (/landing|\blp\b|website|\bweb\b|microsite|wordpress|webflow|unbounce|organic|seo|direct|google/.test(src)) return "landing";
-  if (/whatsapp|\bwa\b|ctwa|messaging_conversation/.test(ind) || /whatsapp|\bwa\b|ctwa|click\s*to\s*wa/.test(camp)) return "whatsapp";
+  if (WA_META_RE.test(ind) || /whatsapp|\bwa\b|ctwa|click\s*to\s*wa/.test(camp)) return "whatsapp";
   if (/landing|\blp\b|website|\bweb\b|microsite/.test(camp) && !/lead\s*form|instant\s*form/.test(camp)) return "landing";
   if (/leadgen|lead_grouped/.test(ind) || /lead\s*form|instant\s*form|\bform\b/.test(camp)) return "leadform";
   if (/facebook|instagram|\bfb\b|\big\b|meta/.test(src)) return "leadform";
@@ -363,20 +372,31 @@ function round4(v) {
   return isNum(v) ? Math.round(v * 10000) / 10000 : v;
 }
 
-function buildSourceRows(bucketMap, wonOn) {
-  const totalCrm = SOURCE_BUCKETS.reduce((s, b) => s + ((bucketMap[b.key] && bucketMap[b.key].crm) || 0), 0);
+function round2(v) {
+  return isNum(v) ? Math.round(v * 100) / 100 : v;
+}
+
+function buildSourceRows(bucketMap, wonOn, metaWaCount) {
+  const waLeads = isNum(metaWaCount) && metaWaCount > 0 ? metaWaCount : 0;
+  const volOf = (key) => key === "whatsapp" ? waLeads : ((bucketMap[key] && bucketMap[key].crm) || 0);
+  const totalVol = SOURCE_BUCKETS.reduce((s, b) => s + volOf(b.key), 0);
   return SOURCE_BUCKETS
     .filter((b) => b.key !== "other" || ((bucketMap[b.key] && bucketMap[b.key].crm) || 0) > 0)
     .map((b) => {
       const o = bucketMap[b.key] || { crm: 0, ql: 0, junk: 0, won: 0, raw: new Set() };
+      const isWa = b.key === "whatsapp";
+      const leads = round2(volOf(b.key));
       return {
         key: b.key,
         label: b.label,
+        dataSource: isWa ? "meta" : "crm",
+        leads,
+        metaLeads: isWa ? round2(waLeads) : null,
         crm: o.crm,
         ql: o.ql,
         junk: o.junk,
         won: wonOn ? o.won : null,
-        sharePct: totalCrm > 0 ? round4(o.crm / totalCrm) : null,
+        sharePct: totalVol > 0 ? round4(leads / totalVol) : null,
         qlRate: round4(div(o.ql, o.crm)),
         junkRate: round4(div(o.junk, o.crm)),
         rawSources: Array.from(o.raw).slice(0, 5)
@@ -386,7 +406,8 @@ function buildSourceRows(bucketMap, wonOn) {
 
 /* ---------- the Android app: one call with everything its dashboard shows ----------
    Meta / CRM rows are read once; qualified and junk come from each lead's status with the dashboard's rule (statusKinder), so the
-   phone shows what the website shows. Counts and names of brands / campaigns / statuses / sources only: no lead names, phones or emails. */
+   phone shows what the website shows. Counts and names of brands / campaigns / statuses / sources only: no lead names, phones or emails.
+   WhatsApp contribution is taken from Meta Ads conversations/leads; Lead form & Landing page come from CRM leads. */
 async function mobile(S, opt) {
   const days = Math.round(Number(opt.days) || 0);   // "last N days" in the workspace's time zone (the phone's own date may differ)
   const R = days > 0 && !opt.from ? range(addDays(istDay(0), -(Math.min(MAX_DAYS, days) - 1)), istDay(0)) : range(opt.from, opt.to), kind = statusKinder(S);
@@ -396,8 +417,10 @@ async function mobile(S, opt) {
   const pre = { meta, leads }, base = { from: R.from, to: R.to, brand: opt.brand || "", pre };
   const [P, T] = await Promise.all([performance(S, base), trend(S, Object.assign({ granularity: "day" }, base))]);
   /* status and source breakdown for the same leads the totals count (listed brands, or the chosen brand) */
-  const brandOf = brander(S), W = wonSet(S), campBrand = {}, campInd = {}, listed = new Set(S.brands || []), st = {};
-  const srcAll = {}, srcByBrand = {};
+  const brandOf = brander(S), W = wonSet(S), excl = new Set((S.excludedCampaigns || []).map(lc));
+  const campBrand = {}, campInd = {}, listed = new Set(S.brands || []), st = {};
+  const srcAll = {}, srcByBrand = {}, metaWaByBrand = {};
+  let metaWaAll = 0;
   const addSrc = (map, L, k, w, junk) => {
     const o = map[k] || (map[k] = { crm: 0, ql: 0, junk: 0, won: 0, raw: new Set() });
     o.crm++; if (L.is_ql) o.ql++; if (junk) o.junk++; if (w) o.won++;
@@ -405,9 +428,16 @@ async function mobile(S, opt) {
   };
   meta.forEach((r) => {
     const ck = lc(r.campaign);
-    campBrand[ck] = r.brand || brandOf(r.campaign);
+    const b = r.brand || brandOf(r.campaign);
+    campBrand[ck] = b;
     const ind = clean(r.result_indicator);
     if (ind && (!campInd[ck] || isLeadInd(ind))) campInd[ck] = ind;
+    if (opt.brand ? b !== opt.brand : !listed.has(b)) return;
+    if (!excl.has(ck) && isLeadInd(ind) && isMetaWhatsAppRow(r)) {
+      const cnt = Number(r.results) || 0;
+      metaWaAll += cnt;
+      metaWaByBrand[b] = (metaWaByBrand[b] || 0) + cnt;
+    }
   });
   leads.forEach((L) => {
     const ck = lc(L.campaign);
@@ -422,17 +452,17 @@ async function mobile(S, opt) {
     addSrc(bm, L, bucket, w, junk);
   });
   const statuses = Object.keys(st).map((s) => ({ status: s, n: st[s], kind: kind(s) })).sort((a, b) => b.n - a.n);
-  const sources = buildSourceRows(srcAll, P.salesConfigured);
+  const sources = buildSourceRows(srcAll, P.salesConfigured, metaWaAll);
   const sourcesByBrand = (opt.brand ? [opt.brand] : (S.brands || []).slice())
-    .filter((b) => srcByBrand[b])
-    .map((b) => ({ brand: b, sources: buildSourceRows(srcByBrand[b], P.salesConfigured) }));
+    .filter((b) => srcByBrand[b] || metaWaByBrand[b] > 0)
+    .map((b) => ({ brand: b, sources: buildSourceRows(srcByBrand[b] || {}, P.salesConfigured, metaWaByBrand[b] || 0) }));
   let metaSync = null, crmSync = null;
   (ups || []).forEach((u) => { const m = Array.isArray(u.meta_files) ? u.meta_files.join(" ") : String(u.meta_files || "");
     if (!metaSync && /meta api/i.test(m)) metaSync = u.uploaded_at; if (!crmSync && /crm api/i.test(String(u.crm_file || ""))) crmSync = u.uploaded_at; });
   return { from: R.from, to: R.to, maxDays: MAX_DAYS, brand: opt.brand || "", listedBrands: (S.brands || []).slice(), salesConfigured: P.salesConfigured,
     total: P.total, brands: P.brands, outsideListedBrands: P.outsideListedBrands, campaigns: P.campaigns.filter((c) => c.spend > 0 || c.crm > 0).sort((a, b) => b.spend - a.spend || b.crm - a.crm),
     trend: T.rows, statuses: statuses.slice(0, 40), sources, sourcesByBrand, lastSync: { meta: metaSync, crm: crmSync },
-    definitions: DEFINITIONS + " Junk = not-qualified statuses (Settings › QL statuses). Qualified and junk follow each lead's current status. Sources group CRM leads into Lead form, Landing page, WhatsApp, and Other from lead source and campaign info." };
+    definitions: DEFINITIONS + " Junk = not-qualified statuses (Settings › QL statuses). Qualified and junk follow each lead's current status. Sources: Lead form and Landing page come from CRM leads; WhatsApp contribution comes from Meta Ads conversations/leads." };
 }
 
 async function signalHealth(S, days) {
@@ -491,4 +521,4 @@ async function signalHealth(S, days) {
 
 module.exports = { DAY_RE, send, same, sbFetch, sbAll, cronAllowed, orgFromApiKey, loadSettings, clean, lc, sha, phone10, phHash, emHash, isNum, div,
   istDay, addDays, istToMs, range, brander, wonSet, isWon, dealValue, channelOf, channelOfLead, AI_NAMES, MODELS, crmLeads, metaRows, performance, attribution, journey, journeys,
-  findLeads, trend, mobile, statusKinder, sourceBucketOf, signalHealth, DEFINITIONS, inList, inChunks, credits };
+  findLeads, trend, mobile, statusKinder, sourceBucketOf, isMetaWhatsAppRow, signalHealth, DEFINITIONS, inList, inChunks, credits };

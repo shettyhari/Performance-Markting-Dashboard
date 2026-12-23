@@ -4,9 +4,9 @@
   "versionName": "1.1",
   "fileName": "qlarity-android.apk",
   "downloadUrl": "/downloads/qlarity-android.apk",
-  "fileSizeBytes": 23970325,
-  "updatedAt": "2026-12-23T05:37:30.695Z",
-  "releaseNotes": "Full-screen branded login and workspace picker (tabs hidden until signed in), brand-wise Overview, Sources tab (Lead form, Landing page & WhatsApp mix), CPL card with sparkline, custom date range picker, and brand dropdown.",
+  "fileSizeBytes": 23808599,
+  "updatedAt": "2026-12-23T09:10:48.725Z",
+  "releaseNotes": "Sources tab now pulls WhatsApp contribution from Meta Ads immediately even before backend redeploy, with fixed underscore/MSG/CHAT campaign matching (Lead form & Landing page from CRM), branded login with fixed logo, brand-wise Overview, CPL card, date range picker, and brand dropdown.",
   "features": [
     "Live workspace sync",
     "Brand-wise performance & qualification",

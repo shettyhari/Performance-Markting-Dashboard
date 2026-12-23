@@ -202,25 +202,49 @@ test("Android APK: downloads/qlarity-android.apk on the website is found (Vercel
   } finally { global.fetch = of; if (app !== undefined) process.env.APP_URL = app; if (apk !== undefined) process.env.ANDROID_APK_URL = apk; }
 });
 
-test("mobile sources: Lead form, Landing page & WhatsApp contribution percentages overall and per brand", async () => {
-  global.fetch = fakeFetch(S0);
+test("mobile sources: Lead form & Landing page from CRM, WhatsApp contribution from Meta Ads", async () => {
   assert.strictEqual(U.sourceBucketOf({ lead_source: "Facebook", campaign: "Nexus | Leads" }, "actions:lead"), "leadform");
   assert.strictEqual(U.sourceBucketOf({ lead_source: "Facebook", campaign: "Nexus | LP | Leads" }, "actions:lead"), "landing");
   assert.strictEqual(U.sourceBucketOf({ lead_source: "WhatsApp Cloud API", campaign: "" }, ""), "whatsapp");
   assert.strictEqual(U.sourceBucketOf({ lead_source: "Facebook", campaign: "Nexus | CTWA" }, "actions:onsite_conversion.messaging_conversation_started_7d"), "whatsapp");
   assert.strictEqual(U.sourceBucketOf({ lead_source: "Referral", campaign: "" }, ""), "other");
-  const all = await U.mobile(S0, { from: d(-2), to: d(0) });
-  const byKey = (arr) => Object.fromEntries(arr.map((s) => [s.key, s]));
-  const sa = byKey(all.sources);
-  assert.strictEqual(sa.leadform.crm, 2); assert.strictEqual(sa.leadform.sharePct, 0.5);
-  assert.strictEqual(sa.landing.crm, 1); assert.strictEqual(sa.landing.sharePct, 0.25);
-  assert.strictEqual(sa.whatsapp.crm, 1); assert.strictEqual(sa.whatsapp.sharePct, 0.25);
-  const nexusOnly = await U.mobile(S0, { from: d(-2), to: d(0), brand: "Nexus" });
-  const sn = byKey(nexusOnly.sources);
-  assert.strictEqual(sn.leadform.sharePct, 0.6667);
-  assert.strictEqual(sn.landing.sharePct, 0.3333);
-  assert.strictEqual(sn.whatsapp.crm, 0); assert.strictEqual(sn.whatsapp.sharePct, 0);
-  assert.strictEqual(all.sourcesByBrand.length, 2);
+  assert.strictEqual(U.isMetaWhatsAppRow({ result_indicator: "Messaging conversations started", campaign: "Nexus | Chat" }), true);
+  assert.strictEqual(U.isMetaWhatsAppRow({ result_indicator: "actions:onsite_conversion.messaging_conversation_started_7d", campaign: "Nexus" }), true);
+  assert.strictEqual(U.isMetaWhatsAppRow({ result_indicator: "actions:lead", campaign: "Nexus_WA_Leads" }), true);
+  assert.strictEqual(U.isMetaWhatsAppRow({ result_indicator: "actions:lead", campaign: "Brand_MSG_Oct" }), true);
+  assert.strictEqual(U.isMetaWhatsAppRow({ result_indicator: "actions:lead", campaign: "Coastal_Chat_01" }), true);
+  assert.strictEqual(U.isMetaWhatsAppRow({ result_indicator: "actions:lead", campaign: "Nexus | Water Park" }), false);
+  assert.strictEqual(U.isMetaWhatsAppRow({ result_indicator: "actions:lead", campaign: "Nexus | Launch Awareness" }), false);
+  assert.strictEqual(U.isMetaWhatsAppRow({ result_indicator: "actions:lead", campaign: "Nexus | Leads" }), false);
+
+  // Fixture with Meta WhatsApp row (2 conversations for Coastal) + CRM Lead form (2) + Landing page (1) + CRM WhatsApp (1)
+  const metaWithWa = META.concat([
+    { brand: "Coastal", campaign: "Coastal | WA", adset: "", ad: "", day: d(-1), spend: 400, results: 2, result_indicator: "Messaging conversations started", impressions: 4000, clicks: 80 }
+  ]);
+  const prevFetch = global.fetch;
+  global.fetch = async (url, opt) => {
+    const r = await fakeFetch(S0)(url, opt);
+    if (String(url).includes("meta_ad_rows")) {
+      return { ok: true, status: 200, headers: r.headers, text: async () => JSON.stringify(metaWithWa) };
+    }
+    return r;
+  };
+  try {
+    const all = await U.mobile(S0, { from: d(-2), to: d(0) });
+    const byKey = (arr) => Object.fromEntries(arr.map((s) => [s.key, s]));
+    const sa = byKey(all.sources);
+    // Total volume = 2 (leadform CRM) + 1 (landing CRM) + 2 (whatsapp Meta) = 5
+    assert.strictEqual(sa.leadform.dataSource, "crm"); assert.strictEqual(sa.leadform.leads, 2); assert.strictEqual(sa.leadform.sharePct, 0.4);
+    assert.strictEqual(sa.landing.dataSource, "crm"); assert.strictEqual(sa.landing.leads, 1); assert.strictEqual(sa.landing.sharePct, 0.2);
+    assert.strictEqual(sa.whatsapp.dataSource, "meta"); assert.strictEqual(sa.whatsapp.leads, 2); assert.strictEqual(sa.whatsapp.crm, 1); assert.strictEqual(sa.whatsapp.sharePct, 0.4);
+
+    const coastalOnly = await U.mobile(S0, { from: d(-2), to: d(0), brand: "Coastal" });
+    const sc = byKey(coastalOnly.sources);
+    assert.strictEqual(sc.whatsapp.leads, 2); assert.strictEqual(sc.whatsapp.sharePct, 1);
+    assert.strictEqual(all.sourcesByBrand.length, 2);
+  } finally {
+    global.fetch = prevFetch;
+  }
 });
 
 (async () => {
