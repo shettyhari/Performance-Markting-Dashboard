@@ -339,9 +339,54 @@ async function trend(S, opt) {
   return { from: R.from, to: R.to, granularity: gran, brand: opt.brand || "All listed brands", rows, total: round(finish(Object.assign(total, { estRevenue: null }), S, W.size > 0)) };
 }
 
+const SOURCE_BUCKETS = [
+  { key: "leadform", label: "Lead form" },
+  { key: "landing", label: "Landing page" },
+  { key: "whatsapp", label: "WhatsApp" },
+  { key: "other", label: "Other" }
+];
+
+function sourceBucketOf(L, campInd) {
+  const src = lc(L && L.lead_source), camp = lc(L && L.campaign), ind = lc(campInd || "");
+  if (/whatsapp|\bwa\b|ctwa|cloud\s*api|aisensy|interakt|wati/.test(src)) return "whatsapp";
+  if (/lead\s*form|instant\s*form|fb\s*lead|leadgen|lead\s*ad/.test(src)) return "leadform";
+  if (/landing|\blp\b|website|\bweb\b|microsite|wordpress|webflow|unbounce|organic|seo|direct|google/.test(src)) return "landing";
+  if (/whatsapp|\bwa\b|ctwa|messaging_conversation/.test(ind) || /whatsapp|\bwa\b|ctwa|click\s*to\s*wa/.test(camp)) return "whatsapp";
+  if (/landing|\blp\b|website|\bweb\b|microsite/.test(camp) && !/lead\s*form|instant\s*form/.test(camp)) return "landing";
+  if (/leadgen|lead_grouped/.test(ind) || /lead\s*form|instant\s*form|\bform\b/.test(camp)) return "leadform";
+  if (/facebook|instagram|\bfb\b|\big\b|meta/.test(src)) return "leadform";
+  if (src && !/unknown|crm|call|phone|ivr|walk|referr/.test(src) && /form|page|site|web/.test(src)) return "landing";
+  return "other";
+}
+
+function round4(v) {
+  return isNum(v) ? Math.round(v * 10000) / 10000 : v;
+}
+
+function buildSourceRows(bucketMap, wonOn) {
+  const totalCrm = SOURCE_BUCKETS.reduce((s, b) => s + ((bucketMap[b.key] && bucketMap[b.key].crm) || 0), 0);
+  return SOURCE_BUCKETS
+    .filter((b) => b.key !== "other" || ((bucketMap[b.key] && bucketMap[b.key].crm) || 0) > 0)
+    .map((b) => {
+      const o = bucketMap[b.key] || { crm: 0, ql: 0, junk: 0, won: 0, raw: new Set() };
+      return {
+        key: b.key,
+        label: b.label,
+        crm: o.crm,
+        ql: o.ql,
+        junk: o.junk,
+        won: wonOn ? o.won : null,
+        sharePct: totalCrm > 0 ? round4(o.crm / totalCrm) : null,
+        qlRate: round4(div(o.ql, o.crm)),
+        junkRate: round4(div(o.junk, o.crm)),
+        rawSources: Array.from(o.raw).slice(0, 5)
+      };
+    });
+}
+
 /* ---------- the Android app: one call with everything its dashboard shows ----------
    Meta / CRM rows are read once; qualified and junk come from each lead's status with the dashboard's rule (statusKinder), so the
-   phone shows what the website shows. Counts and names of brands / campaigns / statuses only: no lead names, phones or emails. */
+   phone shows what the website shows. Counts and names of brands / campaigns / statuses / sources only: no lead names, phones or emails. */
 async function mobile(S, opt) {
   const days = Math.round(Number(opt.days) || 0);   // "last N days" in the workspace's time zone (the phone's own date may differ)
   const R = days > 0 && !opt.from ? range(addDays(istDay(0), -(Math.min(MAX_DAYS, days) - 1)), istDay(0)) : range(opt.from, opt.to), kind = statusKinder(S);
@@ -350,19 +395,44 @@ async function mobile(S, opt) {
   leads.forEach((L) => { L.is_ql = kind(L.status) === "ql"; });
   const pre = { meta, leads }, base = { from: R.from, to: R.to, brand: opt.brand || "", pre };
   const [P, T] = await Promise.all([performance(S, base), trend(S, Object.assign({ granularity: "day" }, base))]);
-  /* status breakdown for the same leads the totals count (listed brands, or the chosen brand) */
-  const brandOf = brander(S), campBrand = {}, listed = new Set(S.brands || []), st = {};
-  meta.forEach((r) => { campBrand[lc(r.campaign)] = r.brand || brandOf(r.campaign); });
-  leads.forEach((L) => { const b = L.campaign ? (campBrand[lc(L.campaign)] || L.brand || brandOf(L.campaign)) : (L.brand || "No campaign");
-    if (opt.brand ? b !== opt.brand : !listed.has(b)) return; const s = clean(L.status) || "(no status)"; st[s] = (st[s] || 0) + 1; });
+  /* status and source breakdown for the same leads the totals count (listed brands, or the chosen brand) */
+  const brandOf = brander(S), W = wonSet(S), campBrand = {}, campInd = {}, listed = new Set(S.brands || []), st = {};
+  const srcAll = {}, srcByBrand = {};
+  const addSrc = (map, L, k, w, junk) => {
+    const o = map[k] || (map[k] = { crm: 0, ql: 0, junk: 0, won: 0, raw: new Set() });
+    o.crm++; if (L.is_ql) o.ql++; if (junk) o.junk++; if (w) o.won++;
+    const rawLabel = clean(L.lead_source); if (rawLabel) o.raw.add(rawLabel);
+  };
+  meta.forEach((r) => {
+    const ck = lc(r.campaign);
+    campBrand[ck] = r.brand || brandOf(r.campaign);
+    const ind = clean(r.result_indicator);
+    if (ind && (!campInd[ck] || isLeadInd(ind))) campInd[ck] = ind;
+  });
+  leads.forEach((L) => {
+    const ck = lc(L.campaign);
+    const b = L.campaign ? (campBrand[ck] || L.brand || brandOf(L.campaign)) : (L.brand || "No campaign");
+    if (opt.brand ? b !== opt.brand : !listed.has(b)) return;
+    const s = clean(L.status) || "(no status)"; st[s] = (st[s] || 0) + 1;
+    const bucket = sourceBucketOf(L, campInd[ck]);
+    const w = isWon(L.status, W);
+    const junk = !L.is_ql && kind(L.status) === "junk";
+    addSrc(srcAll, L, bucket, w, junk);
+    const bm = srcByBrand[b] || (srcByBrand[b] = {});
+    addSrc(bm, L, bucket, w, junk);
+  });
   const statuses = Object.keys(st).map((s) => ({ status: s, n: st[s], kind: kind(s) })).sort((a, b) => b.n - a.n);
+  const sources = buildSourceRows(srcAll, P.salesConfigured);
+  const sourcesByBrand = (opt.brand ? [opt.brand] : (S.brands || []).slice())
+    .filter((b) => srcByBrand[b])
+    .map((b) => ({ brand: b, sources: buildSourceRows(srcByBrand[b], P.salesConfigured) }));
   let metaSync = null, crmSync = null;
   (ups || []).forEach((u) => { const m = Array.isArray(u.meta_files) ? u.meta_files.join(" ") : String(u.meta_files || "");
     if (!metaSync && /meta api/i.test(m)) metaSync = u.uploaded_at; if (!crmSync && /crm api/i.test(String(u.crm_file || ""))) crmSync = u.uploaded_at; });
   return { from: R.from, to: R.to, maxDays: MAX_DAYS, brand: opt.brand || "", listedBrands: (S.brands || []).slice(), salesConfigured: P.salesConfigured,
     total: P.total, brands: P.brands, outsideListedBrands: P.outsideListedBrands, campaigns: P.campaigns.filter((c) => c.spend > 0 || c.crm > 0).sort((a, b) => b.spend - a.spend || b.crm - a.crm),
-    trend: T.rows, statuses: statuses.slice(0, 40), lastSync: { meta: metaSync, crm: crmSync },
-    definitions: DEFINITIONS + " Junk = not-qualified statuses (Settings › QL statuses). Qualified and junk follow each lead's current status." };
+    trend: T.rows, statuses: statuses.slice(0, 40), sources, sourcesByBrand, lastSync: { meta: metaSync, crm: crmSync },
+    definitions: DEFINITIONS + " Junk = not-qualified statuses (Settings › QL statuses). Qualified and junk follow each lead's current status. Sources group CRM leads into Lead form, Landing page, WhatsApp, and Other from lead source and campaign info." };
 }
 
 async function signalHealth(S, days) {
@@ -421,4 +491,4 @@ async function signalHealth(S, days) {
 
 module.exports = { DAY_RE, send, same, sbFetch, sbAll, cronAllowed, orgFromApiKey, loadSettings, clean, lc, sha, phone10, phHash, emHash, isNum, div,
   istDay, addDays, istToMs, range, brander, wonSet, isWon, dealValue, channelOf, channelOfLead, AI_NAMES, MODELS, crmLeads, metaRows, performance, attribution, journey, journeys,
-  findLeads, trend, mobile, statusKinder, signalHealth, DEFINITIONS, inList, inChunks, credits };
+  findLeads, trend, mobile, statusKinder, sourceBucketOf, signalHealth, DEFINITIONS, inList, inChunks, credits };

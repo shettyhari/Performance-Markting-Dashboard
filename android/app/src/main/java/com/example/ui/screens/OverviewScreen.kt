@@ -14,20 +14,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Insights
-import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,28 +41,24 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.remote.LiveDashboard
+import com.example.data.remote.LiveStats
 import com.example.domain.AnalyticsSnapshot
 import com.example.domain.QlarityFormat
-import androidx.compose.material3.LinearProgressIndicator
 import com.example.ui.LiveRange
 import com.example.ui.LiveUiState
 import com.example.ui.QlarityUiState
 import com.example.ui.components.BrandDropdown
-import com.example.ui.components.GroupedBarChart
 import com.example.ui.components.HorizontalBarRow
-import com.example.ui.components.KpiTile
 import com.example.ui.components.LegendDot
 import com.example.ui.components.LiveFilterControls
 import com.example.ui.components.QlarityCard
-import com.example.ui.components.RevenueVsSpendChart
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.StatusPill
 import com.example.ui.theme.Amber
-import com.example.ui.theme.AmberDark
-import com.example.ui.theme.MetaBlue
 import com.example.ui.theme.Navy
 import com.example.ui.theme.NavyLight
 import com.example.ui.theme.QlarityThemeExtras
+import java.util.Locale
 
 @Composable
 fun OverviewScreen(
@@ -74,28 +71,29 @@ fun OverviewScreen(
     onSelectLiveCustomRange: (String, String) -> Unit,
     onSelectLiveBrand: (String?) -> Unit,
     onOpenAskQlarity: () -> Unit,
-    onOpenAlerts: () -> Unit,
+    onOpenSources: () -> Unit,
     onGoLive: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val sem = QlarityThemeExtras.semantic
     val hasLocalData = uiState.adRows.isNotEmpty() || uiState.leads.isNotEmpty()
-    val openAlerts = uiState.alerts.count { it.status == "open" }
+
+    val displayedBrands = remember(liveDashboard?.brands, liveState.brand) {
+        if (liveDashboard == null) emptyList()
+        else liveDashboard.brands
+            .filter { liveState.brand.isNullOrBlank() || it.brand == liveState.brand }
+            .sortedByDescending { it.spend }
+    }
 
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .testTag("overview_screen"),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 100.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         if (liveDashboard != null) {
             val sym = QlarityFormat.symbolFor(liveDashboard.currency)
-            val t = liveDashboard.total
-            val spendSpark = liveDashboard.trend.map { it.spend.toFloat() }.takeIf { it.size >= 2 }
-            val leadsSpark = liveDashboard.trend.map { it.metaLeads.toFloat() }.takeIf { it.size >= 2 }
-
-            val cplSpark = liveDashboard.trend.filter { it.metaLeads > 0.0 }.map { (it.spend / it.metaLeads).toFloat() }.takeIf { it.size >= 2 }
             val brandOptions = if (liveDashboard.listedBrands.isNotEmpty()) {
                 liveDashboard.listedBrands
             } else {
@@ -107,10 +105,10 @@ fun OverviewScreen(
                     badgeText = stringResource(R.string.live_badge),
                     dateLabel = "${liveDashboard.from} – ${liveDashboard.to}",
                     title = liveDashboard.workspaceName.ifBlank { snapshot.workspace.name },
-                    subtitle = "Spend, ${liveDashboard.crmName} leads, qualified pipeline & est. revenue from your live workspace.",
-                    secondaryLabel = if (openAlerts > 0) "$openAlerts open alerts" else "Growth Suite",
+                    subtitle = "Brand-wise ad spend, CPL, CPQL & ${liveDashboard.crmName} qualification breakdown.",
+                    secondaryLabel = "View sources",
                     onOpenAskQlarity = onOpenAskQlarity,
-                    onSecondaryClick = onOpenAlerts
+                    onSecondaryClick = onOpenSources
                 )
             }
 
@@ -133,220 +131,85 @@ fun OverviewScreen(
                 item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
             }
 
+            val t = liveDashboard.total
             item {
-                SectionHeader(
-                    title = "Key metrics",
-                    subtitle = if (liveDashboard.brand.isNotBlank()) "Filtered: ${liveDashboard.brand}" else "Live totals · estimates labelled"
+                TotalsSummaryCard(
+                    title = if (liveDashboard.brand.isNotBlank()) liveDashboard.brand else "All listed brands",
+                    crmName = liveDashboard.crmName,
+                    spend = t.spend,
+                    metaLeads = t.metaLeads,
+                    cpl = t.cpl,
+                    cpql = t.cpql,
+                    crm = t.crm,
+                    ql = t.ql,
+                    junk = t.junk,
+                    qlRatePct = t.qlRate?.times(100.0),
+                    junkRatePct = t.junkRate?.times(100.0),
+                    sym = sym
                 )
             }
 
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        KpiTile(
-                            label = "Marketing spend",
-                            value = QlarityFormat.currencyCompact(t.spend, sym),
-                            subtitle = "${liveDashboard.from} – ${liveDashboard.to}",
-                            sparkValues = spendSpark,
-                            sparkColor = AmberDark,
-                            modifier = Modifier.weight(1f)
-                        )
-                        KpiTile(
-                            label = "Est. revenue",
-                            value = QlarityFormat.currencyCompact(t.estRevenue, sym),
-                            subtitle = if (liveDashboard.salesConfigured) "from deal values" else "Not configured",
-                            sparkColor = sem.chartRevenue,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        KpiTile(
-                            label = "Meta leads",
-                            value = QlarityFormat.int(t.metaLeads),
-                            subtitle = "${QlarityFormat.int(t.crm)} in ${liveDashboard.crmName}",
-                            sparkValues = leadsSpark,
-                            sparkColor = MetaBlue,
-                            modifier = Modifier.weight(1f)
-                        )
-                        KpiTile(
-                            label = "Qualified leads",
-                            value = QlarityFormat.int(t.ql),
-                            subtitle = "${QlarityFormat.pct(t.qlRate?.times(100.0))} of ${liveDashboard.crmName}",
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        KpiTile(
-                            label = "CPL",
-                            value = QlarityFormat.currencyExact(t.cpl, sym),
-                            subtitle = "Spend ÷ Meta leads",
-                            sparkValues = cplSpark,
-                            sparkColor = sem.amberText,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("overview_kpi_cpl")
-                        )
-                        KpiTile(
-                            label = "CPQL",
-                            value = QlarityFormat.currencyExact(t.cpql, sym),
-                            subtitle = "Spend ÷ QL",
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        KpiTile(
-                            label = "Junk leads",
-                            value = QlarityFormat.int(t.junk),
-                            subtitle = "${QlarityFormat.pct(t.junkRate?.times(100.0))} of ${liveDashboard.crmName}",
-                            modifier = Modifier.weight(1f)
-                        )
-                        KpiTile(
-                            label = "Cost per sale",
-                            value = QlarityFormat.currencyExact(t.costPerSale, sym),
-                            subtitle = if (liveDashboard.salesConfigured && t.won != null) "${QlarityFormat.int(t.won)} sales" else "Not configured",
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        KpiTile(
-                            label = "CTR",
-                            value = QlarityFormat.pct(t.ctr?.times(100.0)),
-                            subtitle = "${QlarityFormat.int(t.clicks)} clicks",
-                            modifier = Modifier.weight(1f)
-                        )
-                        KpiTile(
-                            label = "Impressions",
-                            value = QlarityFormat.int(t.impressions),
-                            subtitle = liveDashboard.crmName,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-            }
-
-            if (liveDashboard.brands.isNotEmpty()) {
+            if (displayedBrands.size >= 2) {
                 item {
-                    QlarityCard {
-                        Column {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.overview_brand_summary),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    LegendDot(sem.chartRevenue, "Est. rev")
-                                    LegendDot(sem.chartSpend, "Spend")
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(12.dp))
-                            GroupedBarChart(
-                                labels = liveDashboard.brands.map { it.brand.ifBlank { "Unmapped" } },
-                                seriesA = liveDashboard.brands.map { ((it.estRevenue ?: 0.0) / 100_000.0).toFloat() },
-                                seriesB = liveDashboard.brands.map { (it.spend / 100_000.0).toFloat() },
-                                colorA = sem.chartRevenue,
-                                colorB = sem.chartSpend
+                    BrandQualificationChartCard(
+                        brands = displayedBrands.map {
+                            BrandQualBarItem(
+                                name = it.brand.ifBlank { "Unmapped" },
+                                qlRatePct = it.qlRate?.times(100.0),
+                                ql = it.ql,
+                                crm = it.crm,
+                                spend = it.spend
                             )
-                            Spacer(modifier = Modifier.height(12.dp))
-                            liveDashboard.brands.forEachIndexed { idx, b ->
-                                if (idx > 0) HorizontalDivider(color = sem.border, modifier = Modifier.padding(vertical = 8.dp))
-                                val roasVal = if (b.estRevenue != null && b.spend > 0) b.estRevenue / b.spend else null
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = b.brand.ifBlank { "Unmapped" },
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = "Spend ${QlarityFormat.currencyCompact(b.spend, sym)} · ${QlarityFormat.int(b.ql)} QL · CPQL ${QlarityFormat.currencyExact(b.cpql, sym)}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = sem.muted
-                                        )
-                                    }
-                                    Column(horizontalAlignment = Alignment.End) {
-                                        Text(
-                                            text = QlarityFormat.currencyCompact(b.estRevenue, sym),
-                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Text(
-                                            text = "ROAS ${QlarityFormat.roas(roasVal)}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (roasVal != null) sem.good else sem.muted
-                                        )
-                                    }
-                                }
-                            }
-                            if (liveDashboard.outsideListedBrands.isNotEmpty()) {
-                                val outsideSpend = liveDashboard.outsideListedBrands.sumOf { it.spend }
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = "Outside listed brands: ${QlarityFormat.currencyCompact(outsideSpend, sym)}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = sem.warn
-                                )
-                            }
-                        }
-                    }
+                        },
+                        sym = sym
+                    )
                 }
             }
 
-            if (liveDashboard.campaigns.isNotEmpty()) {
+            item {
+                SectionHeader(
+                    title = "Brand-wise performance & qualification",
+                    subtitle = if (liveDashboard.brand.isNotBlank()) {
+                        "Showing ${liveDashboard.brand} only"
+                    } else {
+                        "${displayedBrands.size} listed brands · sorted by spend"
+                    }
+                )
+            }
+
+            if (displayedBrands.isEmpty()) {
                 item {
-                    QlarityCard {
-                        Column {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Filled.Campaign, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = stringResource(R.string.overview_acct_qual),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(10.dp))
-                            liveDashboard.campaigns.take(20).forEachIndexed { i, c ->
-                                if (i > 0) HorizontalDivider(color = sem.border, modifier = Modifier.padding(vertical = 8.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = c.campaign.ifBlank { "Unnamed campaign" },
-                                            style = MaterialTheme.typography.titleSmall,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = "${c.brand.ifBlank { "Unmapped" }} · ${QlarityFormat.int(c.ql)} QL / ${QlarityFormat.int(c.crm)} ${liveDashboard.crmName}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = sem.muted,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    StatusPill(
-                                        text = "CPQL ${QlarityFormat.currencyExact(c.cpql, sym)}",
-                                        textColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        backgroundColor = MaterialTheme.colorScheme.surfaceVariant
-                                    )
-                                }
-                            }
-                        }
+                    QlarityCard(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "No brand performance recorded for this date range.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = sem.muted
+                        )
+                    }
+                }
+            } else {
+                items(displayedBrands, key = { "live_brand_${it.brand}" }) { b ->
+                    LiveBrandPerfCard(
+                        b = b,
+                        crmName = liveDashboard.crmName,
+                        salesConfigured = liveDashboard.salesConfigured,
+                        sym = sym
+                    )
+                }
+            }
+
+            if (liveState.brand.isNullOrBlank()) {
+                val outside = liveDashboard.outsideListedBrands.filter { it.spend > 0 || it.crm > 0 }
+                if (outside.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = "Outside listed brands (not added to totals): " +
+                                outside.sortedByDescending { it.spend }.joinToString(" · ") {
+                                    "${it.brand.ifBlank { "Unmapped" }} ${QlarityFormat.currencyCompact(it.spend, sym)}, ${QlarityFormat.int(it.crm)} leads"
+                                },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = sem.warn
+                        )
                     }
                 }
             }
@@ -356,7 +219,7 @@ fun OverviewScreen(
                     badgeText = null,
                     dateLabel = snapshot.activeMonth,
                     title = snapshot.workspace.name,
-                    subtitle = "Sign in on the Live tab to load your real ad spend, CRM leads, and qualification metrics.",
+                    subtitle = "Sign in on the Live tab to load brand-wise performance and lead qualification.",
                     secondaryLabel = stringResource(R.string.empty_go_live),
                     onOpenAskQlarity = onOpenAskQlarity,
                     onSecondaryClick = onGoLive
@@ -384,7 +247,7 @@ fun OverviewScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Connect your Qlarity account on the Live tab to view real metrics, or add entries manually in Campaigns and Leads.",
+                            text = "Connect your Qlarity account on the Live tab to view brand-wise performance and qualification, or add entries manually.",
                             style = MaterialTheme.typography.bodySmall,
                             color = sem.muted
                         )
@@ -401,16 +264,19 @@ fun OverviewScreen(
         } else {
             val sym = snapshot.workspace.currencySymbol
             val k = snapshot.kpis
+            val totalJunk = snapshot.brands.sumOf { it.junk }
+            val totalJunkRate = if (k.crmLeads > 0) (totalJunk.toDouble() / k.crmLeads) * 100.0 else null
+            val sortedBrands = snapshot.brands.sortedByDescending { it.spend }
 
             item {
                 HeroBanner(
                     badgeText = null,
                     dateLabel = snapshot.activeMonth,
                     title = snapshot.workspace.name,
-                    subtitle = "Local entries · Spend, ${snapshot.workspace.crmName} leads, qualified pipeline & est. ROAS.",
-                    secondaryLabel = if (openAlerts > 0) "$openAlerts open alerts" else stringResource(R.string.empty_go_live),
+                    subtitle = "Local entries · brand-wise spend, CPL, CPQL & qualification.",
+                    secondaryLabel = "View sources",
                     onOpenAskQlarity = onOpenAskQlarity,
-                    onSecondaryClick = if (openAlerts > 0) onOpenAlerts else onGoLive
+                    onSecondaryClick = onOpenSources
                 )
             }
 
@@ -426,306 +292,368 @@ fun OverviewScreen(
             }
 
             item {
-                SectionHeader(
-                    title = "Key metrics",
-                    subtitle = if (snapshot.brands.size == 1) "Filtered brand totals" else "Local totals · estimates labelled"
+                TotalsSummaryCard(
+                    title = uiState.selectedBrand ?: "All listed brands",
+                    crmName = snapshot.workspace.crmName,
+                    spend = k.spend,
+                    metaLeads = k.metaLeads,
+                    cpl = k.cpl,
+                    cpql = k.cpql,
+                    crm = k.crmLeads,
+                    ql = k.qualifiedLeads,
+                    junk = totalJunk,
+                    qlRatePct = k.qlRatePct,
+                    junkRatePct = totalJunkRate,
+                    sym = sym
                 )
             }
 
+            if (sortedBrands.size >= 2) {
+                item {
+                    BrandQualificationChartCard(
+                        brands = sortedBrands.map {
+                            BrandQualBarItem(
+                                name = it.brand,
+                                qlRatePct = it.qlRatePct,
+                                ql = it.ql,
+                                crm = it.crmLeads,
+                                spend = it.spend
+                            )
+                        },
+                        sym = sym
+                    )
+                }
+            }
+
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        KpiTile(
-                            label = "Est. revenue",
-                            value = QlarityFormat.currencyCompact(k.estRevenue, sym),
-                            subtitle = "from deal values",
-                            sparkColor = sem.chartRevenue,
-                            modifier = Modifier.weight(1f)
-                        )
-                        KpiTile(
-                            label = "Marketing spend",
-                            value = QlarityFormat.currencyCompact(k.spend, sym),
-                            subtitle = "Meta + Google",
-                            sparkColor = AmberDark,
-                            modifier = Modifier.weight(1f)
-                        )
+                SectionHeader(
+                    title = "Brand-wise performance & qualification",
+                    subtitle = if (uiState.selectedBrand != null) {
+                        "Showing ${uiState.selectedBrand} only"
+                    } else {
+                        "${sortedBrands.size} listed brands · sorted by spend"
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        KpiTile(
-                            label = "Meta + Google leads",
-                            value = QlarityFormat.int(k.metaLeads),
-                            subtitle = "${QlarityFormat.int(k.crmLeads)} in CRM",
-                            modifier = Modifier.weight(1f)
-                        )
-                        KpiTile(
-                            label = "Qualified leads",
-                            value = QlarityFormat.int(k.qualifiedLeads),
-                            subtitle = "${QlarityFormat.pct(k.qlRatePct)} of CRM",
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        KpiTile(
-                            label = "CPL",
-                            value = QlarityFormat.currencyExact(k.cpl, sym),
-                            subtitle = "Spend ÷ leads",
-                            modifier = Modifier.weight(1f)
-                        )
-                        KpiTile(
-                            label = "CPQL",
-                            value = QlarityFormat.currencyExact(k.cpql, sym),
-                            subtitle = "Spend ÷ QL",
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        KpiTile(
-                            label = "ROAS (est.)",
-                            value = QlarityFormat.roas(k.roas),
-                            subtitle = "Est. rev ÷ spend",
-                            modifier = Modifier.weight(1f)
-                        )
-                        KpiTile(
-                            label = "Cost per sale",
-                            value = QlarityFormat.currencyExact(k.costPerSale, sym),
-                            subtitle = if (k.sales != null) "${QlarityFormat.int(k.sales)} sales · ${QlarityFormat.pct(k.conversionRatePct)}" else "Tick Sale status",
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
+                )
+            }
+
+            items(sortedBrands, key = { "local_brand_${it.brand}" }) { b ->
+                LocalBrandPerfCard(
+                    brandName = b.brand,
+                    crmName = snapshot.workspace.crmName,
+                    spend = b.spend,
+                    metaLeads = b.leads,
+                    cpl = b.cpl,
+                    cpql = b.cpql,
+                    crm = b.crmLeads,
+                    ql = b.ql,
+                    junk = b.junk,
+                    sales = b.sales,
+                    estRevenue = b.estRevenue,
+                    roas = b.roas,
+                    salesConfigured = snapshot.salesConfigured,
+                    sym = sym
+                )
+            }
+
+            if (snapshot.outsideBrandsSpend > 0) {
+                item {
+                    Text(
+                        text = "Unmapped spend outside listed brands: ${QlarityFormat.currencyCompact(snapshot.outsideBrandsSpend, sym)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = sem.warn
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TotalsSummaryCard(
+    title: String,
+    crmName: String,
+    spend: Double,
+    metaLeads: Double,
+    cpl: Double?,
+    cpql: Double?,
+    crm: Int,
+    ql: Int,
+    junk: Int,
+    qlRatePct: Double?,
+    junkRatePct: Double?,
+    sym: String
+) {
+    val sem = QlarityThemeExtras.semantic
+    QlarityCard(modifier = Modifier.fillMaxWidth().testTag("overview_totals_card")) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                QualRatePill(qlRatePct)
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CompactMetric("Spend", QlarityFormat.currencyCompact(spend, sym), Modifier.weight(1f))
+                CompactMetric("Meta leads", QlarityFormat.int(metaLeads), Modifier.weight(1f))
+                CompactMetric("CPL", QlarityFormat.currencyExact(cpl, sym), Modifier.weight(1f))
+                CompactMetric("CPQL", QlarityFormat.currencyExact(cpql, sym), Modifier.weight(1f))
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CompactMetric("$crmName leads", QlarityFormat.int(crm), Modifier.weight(1f))
+                CompactMetric("Qualified", "${QlarityFormat.int(ql)} (${QlarityFormat.pct(qlRatePct)})", Modifier.weight(1f))
+                CompactMetric("Junk", "${QlarityFormat.int(junk)} (${QlarityFormat.pct(junkRatePct)})", Modifier.weight(1f))
+            }
+            BrandQualificationBar(ql = ql, junk = junk, crm = crm)
+        }
+    }
+}
+
+private data class BrandQualBarItem(
+    val name: String,
+    val qlRatePct: Double?,
+    val ql: Int,
+    val crm: Int,
+    val spend: Double
+)
+
+@Composable
+private fun BrandQualificationChartCard(
+    brands: List<BrandQualBarItem>,
+    sym: String
+) {
+    val sem = QlarityThemeExtras.semantic
+    val maxPct = (brands.maxOfOrNull { it.qlRatePct ?: 0.0 } ?: 100.0).coerceAtLeast(1.0)
+    QlarityCard(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Qualification rate by brand",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Qualified share of CRM leads",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = sem.muted
+                    )
+                }
+                LegendDot(sem.good, "QL %")
+            }
+            brands.forEach { item ->
+                val pct = item.qlRatePct ?: 0.0
+                val barColor = when {
+                    item.qlRatePct == null -> sem.muted
+                    pct >= 25.0 -> sem.good
+                    pct >= 12.0 -> sem.warn
+                    else -> sem.bad
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    HorizontalBarRow(
+                        label = item.name,
+                        valueText = QlarityFormat.pct(item.qlRatePct),
+                        fraction = (pct / maxPct).toFloat().coerceIn(0f, 1f),
+                        barColor = barColor
+                    )
+                    Text(
+                        text = "${QlarityFormat.int(item.ql)} QL / ${QlarityFormat.int(item.crm)} CRM · Spend ${QlarityFormat.currencyCompact(item.spend, sym)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = sem.muted
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveBrandPerfCard(
+    b: LiveStats,
+    crmName: String,
+    salesConfigured: Boolean,
+    sym: String
+) {
+    val roasVal = if (b.estRevenue != null && b.spend > 0) b.estRevenue / b.spend else null
+    LocalBrandPerfCard(
+        brandName = b.brand.ifBlank { "Unmapped" },
+        crmName = crmName,
+        spend = b.spend,
+        metaLeads = b.metaLeads,
+        cpl = b.cpl,
+        cpql = b.cpql,
+        crm = b.crm,
+        ql = b.ql,
+        junk = b.junk,
+        sales = b.won,
+        estRevenue = b.estRevenue,
+        roas = roasVal,
+        salesConfigured = salesConfigured,
+        sym = sym
+    )
+}
+
+@Composable
+private fun LocalBrandPerfCard(
+    brandName: String,
+    crmName: String,
+    spend: Double,
+    metaLeads: Double,
+    cpl: Double?,
+    cpql: Double?,
+    crm: Int,
+    ql: Int,
+    junk: Int,
+    sales: Int?,
+    estRevenue: Double?,
+    roas: Double?,
+    salesConfigured: Boolean,
+    sym: String
+) {
+    val sem = QlarityThemeExtras.semantic
+    val qlRatePct = if (crm > 0) (ql.toDouble() / crm) * 100.0 else null
+    val qToJ = if (junk > 0) String.format(Locale.US, "%.2f : 1", ql.toDouble() / junk) else "N/A"
+    val costPerSale = if (sales != null && sales > 0) spend / sales else null
+
+    QlarityCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("overview_brand_card_${brandName.lowercase(Locale.ROOT).replace(" ", "_")}")
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = brandName,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                QualRatePill(qlRatePct)
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CompactMetric("Spend", QlarityFormat.currencyCompact(spend, sym), Modifier.weight(1f))
+                CompactMetric("Meta leads", QlarityFormat.int(metaLeads), Modifier.weight(1f))
+                CompactMetric("CPL", QlarityFormat.currencyExact(cpl, sym), Modifier.weight(1f))
+                CompactMetric("CPQL", QlarityFormat.currencyExact(cpql, sym), Modifier.weight(1f))
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CompactMetric("$crmName leads", QlarityFormat.int(crm), Modifier.weight(1f))
+                CompactMetric("Qualified", QlarityFormat.int(ql), Modifier.weight(1f))
+                CompactMetric("Junk", QlarityFormat.int(junk), Modifier.weight(1f))
+                CompactMetric("Q : J", qToJ, Modifier.weight(1f))
+            }
+
+            if (salesConfigured) {
+                HorizontalDivider(color = sem.border)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CompactMetric("Sales", QlarityFormat.int(sales), Modifier.weight(1f))
+                    CompactMetric("Cost / sale", QlarityFormat.currencyExact(costPerSale, sym), Modifier.weight(1f))
+                    CompactMetric("Est. rev", QlarityFormat.currencyCompact(estRevenue, sym), Modifier.weight(1f))
+                    CompactMetric("ROAS", QlarityFormat.roas(roas), Modifier.weight(1f))
                 }
             }
 
-            if (snapshot.trend.size >= 2) {
-                item {
-                    QlarityCard {
-                        Column {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column {
-                                    Text(
-                                        text = stringResource(R.string.overview_revenue_vs_spend),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = "Recorded months ($sym lakh)",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = sem.muted
-                                    )
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    LegendDot(sem.chartRevenue, "Est. rev")
-                                    LegendDot(sem.chartSpend, "Spend")
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(12.dp))
-                            RevenueVsSpendChart(points = snapshot.trend)
-                        }
-                    }
-                }
-            }
+            BrandQualificationBar(ql = ql, junk = junk, crm = crm)
+        }
+    }
+}
 
-            if (snapshot.channels.isNotEmpty()) {
-                item {
-                    QlarityCard {
-                        Column {
-                            Text(
-                                text = stringResource(R.string.overview_channel_perf),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Row(modifier = Modifier.fillMaxWidth()) {
-                                Text("Channel", style = MaterialTheme.typography.labelSmall, color = sem.muted, modifier = Modifier.weight(1.2f))
-                                Text("Spend", style = MaterialTheme.typography.labelSmall, color = sem.muted, modifier = Modifier.weight(1f))
-                                Text("QL", style = MaterialTheme.typography.labelSmall, color = sem.muted, modifier = Modifier.weight(0.6f))
-                                Text("CPQL", style = MaterialTheme.typography.labelSmall, color = sem.muted, modifier = Modifier.weight(0.9f))
-                            }
-                            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = sem.border)
-                            val maxLeads = (snapshot.channels.maxOfOrNull { it.leads } ?: 1.0).coerceAtLeast(1.0)
-                            snapshot.channels.forEach { ch ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = ch.channel,
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.weight(1.2f)
-                                    )
-                                    Text(QlarityFormat.currencyCompact(ch.spend, sym), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                                    Text(QlarityFormat.int(ch.ql), style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(0.6f))
-                                    Text(QlarityFormat.currencyExact(ch.cpql, sym), style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold), modifier = Modifier.weight(0.9f))
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(10.dp))
-                            snapshot.channels.forEach { ch ->
-                                HorizontalBarRow(
-                                    label = ch.channel,
-                                    valueText = QlarityFormat.int(ch.leads),
-                                    fraction = (ch.leads / maxLeads).toFloat(),
-                                    barColor = if (ch.channel.startsWith("Meta")) MetaBlue else Amber,
-                                    modifier = Modifier.padding(vertical = 4.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "Leads by channel · ${k.repeatLeadsExcluded} repeat CRM leads excluded",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = sem.muted
-                            )
-                        }
-                    }
-                }
-            }
+@Composable
+private fun CompactMetric(label: String, value: String, modifier: Modifier = Modifier) {
+    val sem = QlarityThemeExtras.semantic
+    Column(modifier = modifier) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = sem.muted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
 
-            if (snapshot.brands.isNotEmpty()) {
-                item {
-                    QlarityCard {
-                        Column {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.overview_brand_summary),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    LegendDot(sem.chartRevenue, "Est. rev")
-                                    LegendDot(sem.chartSpend, "Spend")
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(12.dp))
-                            GroupedBarChart(
-                                labels = snapshot.brands.map { it.brand },
-                                seriesA = snapshot.brands.map { ((it.estRevenue ?: 0.0) / 100_000.0).toFloat() },
-                                seriesB = snapshot.brands.map { (it.spend / 100_000.0).toFloat() },
-                                colorA = sem.chartRevenue,
-                                colorB = sem.chartSpend
-                            )
-                            Spacer(modifier = Modifier.height(12.dp))
-                            snapshot.brands.forEachIndexed { idx, b ->
-                                if (idx > 0) HorizontalDivider(color = sem.border, modifier = Modifier.padding(vertical = 8.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(b.brand, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(
-                                            text = "Spend ${QlarityFormat.currencyCompact(b.spend, sym)} · ${QlarityFormat.int(b.ql)} QL · CPQL ${QlarityFormat.currencyExact(b.cpql, sym)}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = sem.muted
-                                        )
-                                    }
-                                    Column(horizontalAlignment = Alignment.End) {
-                                        Text(QlarityFormat.currencyCompact(b.estRevenue, sym), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
-                                        Text("ROAS ${QlarityFormat.roas(b.roas)}", style = MaterialTheme.typography.labelSmall, color = if (b.roas != null) sem.good else sem.muted)
-                                    }
-                                }
-                            }
-                            if (snapshot.outsideBrandsSpend > 0) {
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = "Unmapped spend outside listed brands: ${QlarityFormat.currencyCompact(snapshot.outsideBrandsSpend, sym)}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = sem.warn
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+@Composable
+private fun QualRatePill(qlRatePct: Double?) {
+    val sem = QlarityThemeExtras.semantic
+    val (fg, bg) = when {
+        qlRatePct == null -> sem.muted to MaterialTheme.colorScheme.surfaceVariant
+        qlRatePct >= 25.0 -> sem.good to sem.good.copy(alpha = 0.14f)
+        qlRatePct >= 12.0 -> sem.amberText to sem.amberSoft
+        else -> sem.bad to sem.badSoft
+    }
+    StatusPill(
+        text = if (qlRatePct == null) "QL N/A" else "${QlarityFormat.pct(qlRatePct)} QL",
+        textColor = fg,
+        backgroundColor = bg
+    )
+}
 
-            if (k.purchases > 0) {
-                item {
-                    val rows = uiState.adRows.filter { it.monthKey == snapshot.activeMonth && it.purchases > 0 }
-                    val purchaseCampSpend = if (rows.isEmpty()) null else rows.sumOf { it.spend }
-                    QlarityCard {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                Icon(Icons.Filled.Analytics, contentDescription = null, tint = sem.amberText, modifier = Modifier.size(22.dp))
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column {
-                                    Text("Meta purchases (separate metric)", style = MaterialTheme.typography.titleSmall)
-                                    Text("Never counted inside Meta leads", style = MaterialTheme.typography.labelSmall, color = sem.muted)
-                                }
-                            }
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text(
-                                    text = "${QlarityFormat.int(k.purchases)} · ${QlarityFormat.currencyCompact(k.purchaseValue, sym)}",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                                )
-                                Text(
-                                    text = if (purchaseCampSpend != null && purchaseCampSpend > 0) {
-                                        "Value/spend ${QlarityFormat.roas(k.purchaseValue / purchaseCampSpend)}"
-                                    } else "Tracked separately",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = sem.muted
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (snapshot.campaigns.isNotEmpty()) {
-                item {
-                    QlarityCard {
-                        Column {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Filled.Campaign, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = stringResource(R.string.overview_acct_qual),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(10.dp))
-                            snapshot.campaigns.forEachIndexed { i, c ->
-                                if (i > 0) HorizontalDivider(color = sem.border, modifier = Modifier.padding(vertical = 8.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(c.campaign, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(
-                                            text = "${c.accountName} · ${QlarityFormat.int(c.ql)} QL / ${QlarityFormat.int(c.crmLeads)} CRM",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = sem.muted,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    StatusPill(
-                                        text = "CPQL ${QlarityFormat.currencyExact(c.cpql, sym)}",
-                                        textColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        backgroundColor = MaterialTheme.colorScheme.surfaceVariant
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+@Composable
+private fun BrandQualificationBar(ql: Int, junk: Int, crm: Int) {
+    val sem = QlarityThemeExtras.semantic
+    if (crm <= 0) {
+        Text(
+            text = "No CRM leads recorded in this period",
+            style = MaterialTheme.typography.labelSmall,
+            color = sem.muted
+        )
+        return
+    }
+    val other = (crm - ql - junk).coerceAtLeast(0)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(10.dp)
+                .clip(RoundedCornerShape(999.dp))
+        ) {
+            if (ql > 0) Box(Modifier.weight(ql.toFloat()).fillMaxSize().background(sem.good))
+            if (junk > 0) Box(Modifier.weight(junk.toFloat()).fillMaxSize().background(sem.bad))
+            if (other > 0) Box(Modifier.weight(other.toFloat()).fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant))
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "${QlarityFormat.pct((ql.toDouble() / crm) * 100.0)} qualified (${QlarityFormat.int(ql)})",
+                style = MaterialTheme.typography.labelSmall,
+                color = sem.good
+            )
+            Text(
+                text = "${QlarityFormat.pct((junk.toDouble() / crm) * 100.0)} junk (${QlarityFormat.int(junk)})",
+                style = MaterialTheme.typography.labelSmall,
+                color = sem.bad
+            )
         }
     }
 }
@@ -797,14 +725,14 @@ private fun HeroBanner(
                     color = Color.White.copy(alpha = 0.12f),
                     modifier = Modifier
                         .weight(1f)
-                        .testTag("hero_alerts_btn")
+                        .testTag("hero_sources_btn")
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
-                        Icon(Icons.Filled.WarningAmber, contentDescription = null, tint = Amber, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.PieChart, contentDescription = null, tint = Amber, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(secondaryLabel, style = MaterialTheme.typography.labelLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }

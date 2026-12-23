@@ -65,6 +65,7 @@ data class BrandSummary(
     val leads: Double,
     val crmLeads: Int,
     val ql: Int,
+    val junk: Int = 0,
     val sales: Int?,
     val estRevenue: Double?,
     val dealValue: Double?
@@ -72,7 +73,22 @@ data class BrandSummary(
     val cpl: Double? get() = if (leads > 0) spend / leads else null
     val cpql: Double? get() = if (ql > 0) spend / ql else null
     val roas: Double? get() = if (estRevenue != null && spend > 0) estRevenue / spend else null
+    val qlRatePct: Double? get() = if (crmLeads > 0) (ql.toDouble() / crmLeads) * 100.0 else null
+    val junkRatePct: Double? get() = if (crmLeads > 0) (junk.toDouble() / crmLeads) * 100.0 else null
 }
+
+data class SourceBreakdownRow(
+    val key: String,
+    val label: String,
+    val crm: Int,
+    val ql: Int,
+    val junk: Int,
+    val won: Int?,
+    val sharePct: Double?,
+    val qlRatePct: Double?,
+    val junkRatePct: Double?,
+    val rawSources: List<String> = emptyList()
+)
 
 data class CampaignSummary(
     val campaign: String,
@@ -131,6 +147,7 @@ data class AnalyticsSnapshot(
     val ownerTat: List<OwnerTatRow>,
     val creatives: List<CreativeMetric>,
     val lagBuckets: List<ConversionLagBucket>,
+    val sourceBreakdown: List<SourceBreakdownRow> = emptyList(),
     val salesConfigured: Boolean,
     val dealValuesConfigured: Boolean
 )
@@ -240,6 +257,10 @@ object AnalyticsEngine {
             val bRows = monthAdRows.filter { it.brand == b.name }
             val bLeads = leads.filter { it.brand == b.name }
             val bQl = bLeads.count { it.status.lowercase(Locale.ROOT) in qlSet }
+            val bJunk = bLeads.count {
+                val sl = it.status.lowercase(Locale.ROOT)
+                sl !in qlSet && statusMap[sl]?.kind == "junk"
+            }
             val bSales = if (salesConfigured) bLeads.count { it.status.lowercase(Locale.ROOT) in wonSet } else null
             val bRev = if (salesConfigured && b.dealValue != null && b.dealValue > 0 && bSales != null) {
                 bSales * b.dealValue
@@ -250,11 +271,15 @@ object AnalyticsEngine {
                 leads = bRows.sumOf { if (!it.isExcluded && isLeadIndicator(it.resultIndicator)) it.results else 0.0 },
                 crmLeads = bLeads.size,
                 ql = bQl,
+                junk = bJunk,
                 sales = bSales,
                 estRevenue = bRev,
                 dealValue = b.dealValue
             )
         }
+
+        // Source-wise breakdown (Lead form, Landing page, WhatsApp, Other)
+        val sourceBuckets = computeSourceBreakdown(listedLeads, qlSet, wonSet, statusMap, salesConfigured)
 
         // Campaign summary (grouped by campaign + channel + brand)
         val campaigns = listedAdRows
@@ -373,9 +398,64 @@ object AnalyticsEngine {
             ownerTat = ownerTat,
             creatives = creatives,
             lagBuckets = lagBuckets,
+            sourceBreakdown = sourceBuckets,
             salesConfigured = salesConfigured,
             dealValuesConfigured = dealValuesConfigured
         )
+    }
+
+    private fun classifySourceBucket(leadSource: String, campaign: String): String {
+        val src = leadSource.lowercase(Locale.ROOT)
+        val camp = campaign.lowercase(Locale.ROOT)
+        return when {
+            Regex("whatsapp|\\bwa\\b|ctwa|cloud\\s*api|aisensy|interakt|wati").containsMatchIn(src) -> "whatsapp"
+            Regex("lead\\s*form|instant\\s*form|fb\\s*lead|leadgen|lead\\s*ad").containsMatchIn(src) -> "leadform"
+            Regex("landing|\\blp\\b|website|\\bweb\\b|microsite|wordpress|webflow|unbounce|organic|seo|direct|google").containsMatchIn(src) -> "landing"
+            Regex("whatsapp|\\bwa\\b|ctwa|click\\s*to\\s*wa").containsMatchIn(camp) -> "whatsapp"
+            Regex("landing|\\blp\\b|website|\\bweb\\b|microsite").containsMatchIn(camp) &&
+                !Regex("lead\\s*form|instant\\s*form").containsMatchIn(camp) -> "landing"
+            Regex("lead\\s*form|instant\\s*form|\\bform\\b").containsMatchIn(camp) -> "leadform"
+            Regex("facebook|instagram|\\bfb\\b|\\big\\b|meta").containsMatchIn(src) -> "leadform"
+            src.isNotBlank() && !Regex("unknown|crm|call|phone|ivr|walk|referr").containsMatchIn(src) &&
+                Regex("form|page|site|web").containsMatchIn(src) -> "landing"
+            else -> "other"
+        }
+    }
+
+    private fun computeSourceBreakdown(
+        leads: List<CrmLeadEntity>,
+        qlSet: Set<String>,
+        wonSet: Set<String>,
+        statusMap: Map<String, StatusConfigEntity>,
+        salesConfigured: Boolean
+    ): List<SourceBreakdownRow> {
+        val order = listOf("leadform" to "Lead form", "landing" to "Landing page", "whatsapp" to "WhatsApp", "other" to "Other")
+        val grouped = leads.groupBy { classifySourceBucket(it.leadSource, it.campaign) }
+        val total = leads.size
+        return order
+            .filter { (key, _) -> key != "other" || !grouped[key].isNullOrEmpty() }
+            .map { (key, label) ->
+                val list = grouped[key].orEmpty()
+                val crm = list.size
+                val ql = list.count { it.status.lowercase(Locale.ROOT) in qlSet }
+                val junk = list.count {
+                    val sl = it.status.lowercase(Locale.ROOT)
+                    sl !in qlSet && statusMap[sl]?.kind == "junk"
+                }
+                val won = if (salesConfigured) list.count { it.status.lowercase(Locale.ROOT) in wonSet } else null
+                SourceBreakdownRow(
+                    key = key,
+                    label = label,
+                    crm = crm,
+                    ql = ql,
+                    junk = junk,
+                    won = won,
+                    sharePct = if (total > 0) (crm.toDouble() / total) * 100.0 else null,
+                    qlRatePct = if (crm > 0) (ql.toDouble() / crm) * 100.0 else null,
+                    junkRatePct = if (crm > 0) (junk.toDouble() / crm) * 100.0 else null,
+                    rawSources = list.map { it.leadSource.trim() }.filter { it.isNotBlank() }.distinct().take(5)
+                )
+            }
     }
 
     fun computeAttribution(

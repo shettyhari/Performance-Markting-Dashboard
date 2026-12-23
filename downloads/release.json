@@ -4,14 +4,15 @@
   "versionName": "1.1",
   "fileName": "qlarity-android.apk",
   "downloadUrl": "/downloads/qlarity-android.apk",
-  "fileSizeBytes": 23934309,
-  "updatedAt": "2026-12-22T11:06:06.747Z",
-  "releaseNotes": "Dedicated CPL card with trend sparkline, custom date range picker, brand name dropdown, live workspace sync, Ask Qlarity AI insights, and in-app update checking.",
+  "fileSizeBytes": 23970325,
+  "updatedAt": "2026-12-23T05:37:30.695Z",
+  "releaseNotes": "Full-screen branded login and workspace picker (tabs hidden until signed in), brand-wise Overview, Sources tab (Lead form, Landing page & WhatsApp mix), CPL card with sparkline, custom date range picker, and brand dropdown.",
   "features": [
     "Live workspace sync",
-    "Real-time KPIs & trends",
+    "Brand-wise performance & qualification",
+    "Source-wise contribution (Lead form / LP / WhatsApp)",
+    "Custom date range & brand dropdown",
     "Ask Qlarity AI insights",
-    "In-app update check",
-    "Custom date range & brand dropdown"
+    "In-app update check"
   ]
 }

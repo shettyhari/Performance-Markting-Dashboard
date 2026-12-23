@@ -61,6 +61,24 @@ data class LiveTrendPoint(
 
 data class LiveStatus(val status: String, val count: Int, val kind: String)
 
+data class LiveSourceStat(
+    val key: String,
+    val label: String,
+    val crm: Int,
+    val ql: Int,
+    val junk: Int,
+    val won: Int?,
+    val sharePct: Double?,
+    val qlRate: Double?,
+    val junkRate: Double?,
+    val rawSources: List<String> = emptyList()
+)
+
+data class LiveBrandSources(
+    val brand: String,
+    val sources: List<LiveSourceStat>
+)
+
 data class LiveFeatures(
     val liveSync: Boolean = true,
     val salesTracking: Boolean = false,
@@ -98,6 +116,8 @@ data class LiveDashboard(
     val campaigns: List<LiveStats>,
     val trend: List<LiveTrendPoint>,
     val statuses: List<LiveStatus>,
+    val sources: List<LiveSourceStat> = emptyList(),
+    val sourcesByBrand: List<LiveBrandSources> = emptyList(),
     val lastMetaSync: String?,
     val lastCrmSync: String?,
     val definitions: String,
@@ -250,6 +270,13 @@ class QlarityLiveApi(private val baseUrl: String = QLARITY_BASE_URL) {
             statuses = o.optJSONArray("statuses").objects().map {
                 LiveStatus(it.str("status"), it.optInt("n"), it.str("kind"))
             },
+            sources = o.optJSONArray("sources").objects().map(::sourceStat),
+            sourcesByBrand = o.optJSONArray("sourcesByBrand").objects().map { b ->
+                LiveBrandSources(
+                    brand = b.str("brand"),
+                    sources = b.optJSONArray("sources").objects().map(::sourceStat)
+                )
+            },
             lastMetaSync = sync.str("meta").ifBlank { null },
             lastCrmSync = sync.str("crm").ifBlank { null },
             definitions = o.str("definitions"),
@@ -258,6 +285,19 @@ class QlarityLiveApi(private val baseUrl: String = QLARITY_BASE_URL) {
             features = feat
         )
     }
+
+    private fun sourceStat(o: JSONObject) = LiveSourceStat(
+        key = o.str("key"),
+        label = o.str("label").ifBlank { o.str("key") },
+        crm = o.optInt("crm"),
+        ql = o.optInt("ql"),
+        junk = o.optInt("junk"),
+        won = o.num("won")?.toInt(),
+        sharePct = o.num("sharePct"),
+        qlRate = o.num("qlRate"),
+        junkRate = o.num("junkRate"),
+        rawSources = o.optJSONArray("rawSources").strings()
+    )
 
     private fun stats(o: JSONObject) = LiveStats(
         brand = o.str("brand"),

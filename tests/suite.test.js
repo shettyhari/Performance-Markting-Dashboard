@@ -202,6 +202,27 @@ test("Android APK: downloads/qlarity-android.apk on the website is found (Vercel
   } finally { global.fetch = of; if (app !== undefined) process.env.APP_URL = app; if (apk !== undefined) process.env.ANDROID_APK_URL = apk; }
 });
 
+test("mobile sources: Lead form, Landing page & WhatsApp contribution percentages overall and per brand", async () => {
+  global.fetch = fakeFetch(S0);
+  assert.strictEqual(U.sourceBucketOf({ lead_source: "Facebook", campaign: "Nexus | Leads" }, "actions:lead"), "leadform");
+  assert.strictEqual(U.sourceBucketOf({ lead_source: "Facebook", campaign: "Nexus | LP | Leads" }, "actions:lead"), "landing");
+  assert.strictEqual(U.sourceBucketOf({ lead_source: "WhatsApp Cloud API", campaign: "" }, ""), "whatsapp");
+  assert.strictEqual(U.sourceBucketOf({ lead_source: "Facebook", campaign: "Nexus | CTWA" }, "actions:onsite_conversion.messaging_conversation_started_7d"), "whatsapp");
+  assert.strictEqual(U.sourceBucketOf({ lead_source: "Referral", campaign: "" }, ""), "other");
+  const all = await U.mobile(S0, { from: d(-2), to: d(0) });
+  const byKey = (arr) => Object.fromEntries(arr.map((s) => [s.key, s]));
+  const sa = byKey(all.sources);
+  assert.strictEqual(sa.leadform.crm, 2); assert.strictEqual(sa.leadform.sharePct, 0.5);
+  assert.strictEqual(sa.landing.crm, 1); assert.strictEqual(sa.landing.sharePct, 0.25);
+  assert.strictEqual(sa.whatsapp.crm, 1); assert.strictEqual(sa.whatsapp.sharePct, 0.25);
+  const nexusOnly = await U.mobile(S0, { from: d(-2), to: d(0), brand: "Nexus" });
+  const sn = byKey(nexusOnly.sources);
+  assert.strictEqual(sn.leadform.sharePct, 0.6667);
+  assert.strictEqual(sn.landing.sharePct, 0.3333);
+  assert.strictEqual(sn.whatsapp.crm, 0); assert.strictEqual(sn.whatsapp.sharePct, 0);
+  assert.strictEqual(all.sourcesByBrand.length, 2);
+});
+
 (async () => {
   for (const [name, fn] of tests) {
     try { await DB.withOrg(ORG, fn); passed++; console.log("✓ " + name); } catch (e) { console.log("✗ " + name + "\n   " + e.message); }

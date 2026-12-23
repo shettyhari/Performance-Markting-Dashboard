@@ -21,17 +21,17 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.AutoGraph
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.FilterAlt
 import androidx.compose.material.icons.filled.Insights
-import androidx.compose.material.icons.outlined.Insights
+import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.outlined.AutoGraph
 import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.FilterAlt
+import androidx.compose.material.icons.outlined.Insights
+import androidx.compose.material.icons.outlined.PieChart
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -74,17 +74,17 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import androidx.navigation.toRoute
+import com.example.ui.LivePhase
 import com.example.ui.LiveViewModel
 import com.example.ui.MainViewModel
+import com.example.ui.screens.AuthGateScreen
 import com.example.ui.screens.LiveScreen
 import com.example.ui.screens.AskQlaritySheet
 import com.example.ui.screens.CampaignsScreen
 import com.example.ui.screens.LeadsScreen
 import com.example.ui.screens.OverviewScreen
 import com.example.ui.screens.SettingsScreen
-import com.example.ui.screens.SuiteScreen
-import com.example.ui.screens.SuiteTab
+import com.example.ui.screens.SourcesScreen
 import com.example.ui.theme.Amber
 import com.example.ui.theme.Navy
 import com.example.ui.theme.QlarityTheme
@@ -94,7 +94,7 @@ import kotlinx.serialization.Serializable
 @Serializable data object OverviewRoute
 @Serializable data object CampaignsRoute
 @Serializable data object LeadsRoute
-@Serializable data class SuiteRoute(val tab: String = SuiteTab.ATTRIBUTION.name)
+@Serializable data object SourcesRoute
 @Serializable data object SettingsRoute
 
 private data class NavItem(
@@ -110,7 +110,7 @@ private val NAV_ITEMS = listOf(
     NavItem(OverviewRoute, R.string.nav_overview, Icons.Filled.Dashboard, Icons.Outlined.Dashboard, "nav_overview"),
     NavItem(CampaignsRoute, R.string.nav_campaigns, Icons.Filled.Campaign, Icons.Outlined.Campaign, "nav_campaigns"),
     NavItem(LeadsRoute, R.string.nav_leads, Icons.Filled.FilterAlt, Icons.Outlined.FilterAlt, "nav_leads"),
-    NavItem(SuiteRoute(), R.string.nav_suite, Icons.Filled.AutoGraph, Icons.Outlined.AutoGraph, "nav_suite"),
+    NavItem(SourcesRoute, R.string.nav_sources, Icons.Filled.PieChart, Icons.Outlined.PieChart, "nav_sources"),
     NavItem(SettingsRoute, R.string.nav_settings, Icons.Filled.Settings, Icons.Outlined.Settings, "nav_settings")
 )
 
@@ -146,12 +146,23 @@ private fun QlarityShell(
     vm: MainViewModel
 ) {
     val uiState by vm.uiState.collectAsStateWithLifecycle()
+    val liveVm: LiveViewModel = viewModel()
+    val liveState by liveVm.state.collectAsStateWithLifecycle()
+
+    if (liveState.phase != LivePhase.READY) {
+        AuthGateScreen(
+            state = liveState,
+            onSignIn = liveVm::signIn,
+            onPickWorkspace = liveVm::pickWorkspace,
+            onSignOut = liveVm::signOut
+        )
+        return
+    }
+
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
     val currentDest = backStack?.destination
     val snackbarHostState = remember { SnackbarHostState() }
-    val liveVm: LiveViewModel = viewModel()
-    val liveState by liveVm.state.collectAsStateWithLifecycle()
     var showAskSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(uiState.userMessage) {
@@ -217,7 +228,7 @@ private fun QlarityShell(
                             is OverviewRoute -> currentDest?.hasRoute<OverviewRoute>() == true
                             is CampaignsRoute -> currentDest?.hasRoute<CampaignsRoute>() == true
                             is LeadsRoute -> currentDest?.hasRoute<LeadsRoute>() == true
-                            is SuiteRoute -> currentDest?.hasRoute<SuiteRoute>() == true
+                            is SourcesRoute -> currentDest?.hasRoute<SourcesRoute>() == true
                             is SettingsRoute -> currentDest?.hasRoute<SettingsRoute>() == true
                             else -> false
                         }
@@ -265,7 +276,7 @@ private fun QlarityShell(
                             is OverviewRoute -> currentDest?.hasRoute<OverviewRoute>() == true
                             is CampaignsRoute -> currentDest?.hasRoute<CampaignsRoute>() == true
                             is LeadsRoute -> currentDest?.hasRoute<LeadsRoute>() == true
-                            is SuiteRoute -> currentDest?.hasRoute<SuiteRoute>() == true
+                            is SourcesRoute -> currentDest?.hasRoute<SourcesRoute>() == true
                             is SettingsRoute -> currentDest?.hasRoute<SettingsRoute>() == true
                             else -> false
                         }
@@ -338,10 +349,11 @@ private fun QlarityShell(
                                 onSelectLiveCustomRange = liveVm::selectCustomRange,
                                 onSelectLiveBrand = liveVm::selectBrand,
                                 onOpenAskQlarity = { showAskSheet = true },
-                                onOpenAlerts = {
-                                    navController.navigate(SuiteRoute(tab = SuiteTab.ALERTS.name)) {
+                                onOpenSources = {
+                                    navController.navigate(SourcesRoute) {
                                         popUpTo(LiveRoute) { saveState = true }
                                         launchSingleTop = true
+                                        restoreState = true
                                     }
                                 },
                                 onGoLive = goLive
@@ -369,18 +381,16 @@ private fun QlarityShell(
                                 onGoLive = goLive
                             )
                         }
-                        composable<SuiteRoute> { entry ->
-                            val tabName = entry.toRoute<SuiteRoute>().tab
-                            val tab = SuiteTab.entries.find { it.name == tabName } ?: SuiteTab.ATTRIBUTION
-                            SuiteScreen(
+                        composable<SourcesRoute> {
+                            SourcesScreen(
                                 uiState = uiState,
                                 snapshot = snap,
+                                liveState = liveState,
                                 liveDashboard = liveState.data,
-                                initialTab = tab,
-                                onSelectAttributionModel = vm::selectAttributionModel,
-                                onPacingDeltaChange = vm::setPacingDelta,
-                                onUpdateAlertStatus = vm::updateAlertStatus,
-                                onToggleGuardrail = vm::toggleGuardrail,
+                                onSelectBrand = vm::selectBrand,
+                                onSelectLiveRange = liveVm::selectRange,
+                                onSelectLiveCustomRange = liveVm::selectCustomRange,
+                                onSelectLiveBrand = liveVm::selectBrand,
                                 onGoLive = goLive
                             )
                         }

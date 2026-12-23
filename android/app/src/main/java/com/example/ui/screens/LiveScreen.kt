@@ -13,23 +13,19 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -45,10 +41,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.remote.LiveDashboard
@@ -89,89 +81,8 @@ fun LiveScreen(
     onSignOut: () -> Unit
 ) {
     when (state.phase) {
-        LivePhase.SIGNED_OUT -> SignInPanel(state, onSignIn)
-        LivePhase.PICK_WORKSPACE -> WorkspacePicker(state, onPickWorkspace, onSignOut)
         LivePhase.READY -> LiveDashboardView(state, onChangeWorkspace, onSelectRange, onSelectCustomRange, onSelectBrand, onRefresh, onSignOut)
-    }
-}
-
-/* ---------------- sign in ---------------- */
-
-@Composable
-private fun SignInPanel(state: LiveUiState, onSignIn: (String, String) -> Unit) {
-    val sem = QlarityThemeExtras.semantic
-    var email by rememberSaveable { mutableStateOf(state.email) }
-    var password by remember { mutableStateOf("") }
-    var show by remember { mutableStateOf(false) }
-    Box(modifier = Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.TopCenter) {
-        QlarityCard(modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth()) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Sign in to your workspace", style = MaterialTheme.typography.titleLarge)
-                Text(
-                    "Use your Qlarity login from www.getqlarity.online. You'll see your workspace's real Meta and CRM figures here.",
-                    style = MaterialTheme.typography.bodySmall, color = sem.muted
-                )
-                OutlinedTextField(
-                    value = email, onValueChange = { email = it }, label = { Text("Email") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
-                    modifier = Modifier.fillMaxWidth().testTag("live_email")
-                )
-                OutlinedTextField(
-                    value = password, onValueChange = { password = it }, label = { Text("Password") }, singleLine = true,
-                    visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                    trailingIcon = { TextButton(onClick = { show = !show }) { Text(if (show) "Hide" else "Show") } },
-                    modifier = Modifier.fillMaxWidth().testTag("live_password")
-                )
-                if (state.error != null) Text(state.error, color = sem.bad, style = MaterialTheme.typography.bodySmall)
-                Button(
-                    onClick = { onSignIn(email, password) },
-                    enabled = !state.busy,
-                    modifier = Modifier.fillMaxWidth().testTag("live_sign_in")
-                ) {
-                    if (state.busy) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                    else Text("Sign in")
-                }
-                Text(
-                    "Forgot your password? Reset it on the website's sign-in page. Your sign-in stays on this phone only.",
-                    style = MaterialTheme.typography.labelSmall, color = sem.muted
-                )
-            }
-        }
-    }
-}
-
-/* ---------------- workspace picker ---------------- */
-
-@Composable
-private fun WorkspacePicker(state: LiveUiState, onPick: (LiveWorkspace) -> Unit, onSignOut: () -> Unit) {
-    val sem = QlarityThemeExtras.semantic
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        item {
-            SectionHeader(
-                title = "Choose a workspace",
-                subtitle = "Signed in as ${state.email}",
-                trailing = { TextButton(onClick = onSignOut) { Text("Sign out") } }
-            )
-        }
-        if (state.busy) item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
-        if (state.error != null) item { Text(state.error, color = sem.bad, style = MaterialTheme.typography.bodySmall) }
-        items(state.workspaces, key = { it.id }) { ws ->
-            QlarityCard(modifier = Modifier.fillMaxWidth().testTag("live_ws_${ws.id}"), onClick = { onPick(ws) }) {
-                Column {
-                    Text(ws.name, style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        listOf(ws.role.replaceFirstChar { it.uppercase() }, ws.plan, if (ws.planExpired) "plan ended (read-only)" else "")
-                            .filter { it.isNotBlank() }.joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall, color = sem.muted
-                    )
-                }
-            }
-        }
+        else -> AuthGateScreen(state, onSignIn, onPickWorkspace, onSignOut)
     }
 }
 
