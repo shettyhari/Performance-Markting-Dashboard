@@ -259,6 +259,7 @@ module.exports = D.logged("suite", async function handler(req, res) {
             }
           }, mob), { "cache-control": "private, no-store" });
         }
+        case "targets": return D.send(res, 200, await U.targetReport(S, { day: q.day || q.to || "", brand: q.brand || "" }), { "cache-control": "private, no-store" });
         case "journey": { const j = await U.journey(S, String(q.id || "")); return j ? D.send(res, 200, j) : D.send(res, 404, { error: "No lead with that id." }); }
         case "find": return D.send(res, 200, { leads: await U.findLeads(q.q) });
         case "capi-status": return D.send(res, 200, await require("./_capi").status(S, Math.min(90, +q.days || 7)));

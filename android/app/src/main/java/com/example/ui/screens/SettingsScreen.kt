@@ -19,9 +19,15 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.InstallMobile
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -77,8 +83,21 @@ fun SettingsScreen(
     onGoLive: () -> Unit,
     onSyncWorkspace: () -> Unit,
     onCheckUpdate: () -> Unit,
+    onInstallUpdate: () -> Unit,
+    onCancelUpdateDownload: () -> Unit,
+    onResumeFromSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                onResumeFromSettings()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val sem = QlarityThemeExtras.semantic
     val uriHandler = LocalUriHandler.current
     val ws = uiState.workspace
@@ -267,6 +286,42 @@ fun SettingsScreen(
                             color = sem.muted
                         )
                     }
+                    if (liveState.downloadingUpdate) {
+                        val progress = liveState.downloadProgress
+                        val dlMb = liveState.downloadedBytes / (1024.0 * 1024.0)
+                        val totMb = liveState.totalDownloadBytes?.takeIf { it > 0L }?.let { it / (1024.0 * 1024.0) }
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (progress != null) {
+                                LinearProgressIndicator(
+                                    progress = { progress },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            } else {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (totMb != null) {
+                                        String.format(java.util.Locale.US, "%.1f MB / %.1f MB", dlMb, totMb)
+                                    } else {
+                                        String.format(java.util.Locale.US, "%.1f MB downloaded", dlMb)
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = sem.muted
+                                )
+                                TextButton(
+                                    onClick = onCancelUpdateDownload,
+                                    modifier = Modifier.testTag("settings_cancel_download_btn")
+                                ) {
+                                    Text(stringResource(R.string.action_cancel_download))
+                                }
+                            }
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         Button(
                             onClick = onSyncWorkspace,
@@ -279,28 +334,46 @@ fun SettingsScreen(
                         }
                         OutlinedButton(
                             onClick = onCheckUpdate,
-                            enabled = !liveState.checkingUpdate,
+                            enabled = !liveState.checkingUpdate && !liveState.downloadingUpdate,
                             modifier = Modifier.weight(1f).testTag("settings_check_update_btn")
                         ) {
-                            if (liveState.checkingUpdate) {
+                            if (liveState.checkingUpdate || liveState.downloadingUpdate) {
                                 CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                             } else {
                                 Text(stringResource(R.string.action_check_update), maxLines = 1)
                             }
                         }
                     }
-                    if (liveState.updateAvailable && rel?.downloadUrl != null) {
+                    if (!liveState.downloadingUpdate && liveState.updateAvailable) {
+                        val apkReady = !liveState.downloadedApkPath.isNullOrBlank()
                         Button(
-                            onClick = { uriHandler.openUri(rel.downloadUrl) },
+                            onClick = onInstallUpdate,
                             modifier = Modifier.fillMaxWidth().testTag("settings_download_update_btn")
                         ) {
-                            Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(
+                                if (apkReady) Icons.Filled.InstallMobile else Icons.Filled.Download,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("${stringResource(R.string.action_download_update)} (v${rel.versionName})")
+                            val label = when {
+                                liveState.needsInstallPermission -> stringResource(R.string.action_allow_install)
+                                apkReady -> stringResource(R.string.action_install_update)
+                                else -> stringResource(R.string.action_download_update)
+                            }
+                            Text("$label${rel?.let { " (v${it.versionName})" }.orEmpty()}")
+                        }
+                        if (rel?.downloadUrl != null) {
+                            TextButton(
+                                onClick = { uriHandler.openUri(rel.downloadUrl) },
+                                modifier = Modifier.align(Alignment.CenterHorizontally).testTag("settings_open_browser_update_btn")
+                            ) {
+                                Text(stringResource(R.string.action_open_browser))
+                            }
                         }
                     }
                     Text(
-                        text = "Sync pulls your latest web workspace settings, brands, plan features, and ad/CRM totals. App updates download securely via your browser.",
+                        text = "Check update checks the web server, downloads any newer APK automatically, and opens the Android installer.",
                         style = MaterialTheme.typography.labelSmall,
                         color = sem.muted
                     )

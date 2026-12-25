@@ -4,9 +4,9 @@
   "versionName": "1.1",
   "fileName": "qlarity-android.apk",
   "downloadUrl": "/downloads/qlarity-android.apk",
-  "fileSizeBytes": 23808599,
-  "updatedAt": "2026-12-23T09:10:48.725Z",
-  "releaseNotes": "Sources tab now pulls WhatsApp contribution from Meta Ads immediately even before backend redeploy, with fixed underscore/MSG/CHAT campaign matching (Lead form & Landing page from CRM), branded login with fixed logo, brand-wise Overview, CPL card, date range picker, and brand dropdown.",
+  "fileSizeBytes": 23481313,
+  "updatedAt": "2026-12-25T07:51:24.308Z",
+  "releaseNotes": "Replaced Overview tab with real-time MTD & FTD Target vs Achieved reports (leads, CPL, budget, CRM sync, brand comparison, auto-refresh every 60s), plus in-app Check update APK installer and Meta Ads WhatsApp contribution on Sources.",
   "features": [
     "Live workspace sync",
     "Brand-wise performance & qualification",

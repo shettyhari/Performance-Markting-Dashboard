@@ -519,6 +519,223 @@ async function signalHealth(S, days) {
   };
 }
 
+function monthDays(ym) {
+  const y = Number(ym.slice(0, 4)), m = Number(ym.slice(5, 7));
+  return new Date(Date.UTC(y, m, 0)).getUTCDate();
+}
+
+function buildTargetSide(targetLeads, actualLeads, targetBudget, actualSpend, crm, ql) {
+  const leadAchPct = div(actualLeads, targetLeads);
+  const spendPct = div(actualSpend, targetBudget);
+  const syncPct = actualLeads > 0 ? div(crm, actualLeads) : null;
+  const cpl = div(actualSpend, actualLeads);
+  return {
+    leadTarget: isNum(targetLeads) ? round2(targetLeads) : null,
+    leadAchieved: round2(actualLeads),
+    leadAchPct: round4(leadAchPct),
+    budgetAllocated: isNum(targetBudget) ? round2(targetBudget) : null,
+    actualSpend: round2(actualSpend),
+    spendPct: round4(spendPct),
+    crm,
+    ql,
+    syncPct: round4(syncPct),
+    cpl: isNum(cpl) ? round2(cpl) : null
+  };
+}
+
+/* ---------- MTD & FTD Target vs Achieved report (same formula as app.html Master Report) ----------
+   Targets come from S.report.months[YYYY-MM].brands[brand]: { leads, cpl, budget } (whole month totals).
+   Daily target = monthly ÷ days in month; MTD target = daily × day of month.
+   Missing targets stay null (N/A), never 0. Total ratios use summed numerators/denominators for brands with that target. */
+async function targetReport(S, opt) {
+  opt = opt || {};
+  const cutoff = DAY_RE.test(opt.day || "") ? opt.day : istDay(0);
+  const month = cutoff.slice(0, 7);
+  const monthStart = month + "-01";
+  const daysInMonth = monthDays(month);
+  const daysElapsed = Math.max(1, Math.min(daysInMonth, Number(cutoff.slice(8, 10)) || 1));
+  const brandOf = brander(S);
+  const excl = new Set((S.excludedCampaigns || []).map(lc));
+  const kind = statusKinder(S);
+  const listed = (S.brands || []).slice();
+  const listedSet = new Set(listed);
+  const selectedBrands = opt.brand ? [opt.brand] : listed;
+  const monthTargets = ((((S.report || {}).months || {})[month] || {}).brands) || {};
+
+  const [meta, leads] = opt.pre
+    ? [opt.pre.meta, opt.pre.leads]
+    : await Promise.all([metaRows(monthStart, cutoff), crmLeads(monthStart, cutoff)]);
+
+  const ftdAcc = {}, mtdAcc = {}, outside = { ftdSpend: 0, mtdSpend: 0, ftdCrm: 0, mtdCrm: 0, names: new Set() };
+  const campBrand = {};
+  const get = (map, b) => map[b] || (map[b] = { spend: 0, metaLeads: 0, crm: 0, ql: 0 });
+
+  meta.forEach((r) => {
+    const day = String(r.day || "").slice(0, 10);
+    if (day < monthStart || day > cutoff) return;
+    const ck = lc(r.campaign);
+    const b = r.brand || brandOf(r.campaign);
+    campBrand[ck] = b;
+    const sp = Number(r.spend) || 0;
+    const ml = isLeadInd(r.result_indicator) && !excl.has(ck) ? Number(r.results) || 0 : 0;
+    if (!listedSet.has(b) && !opt.brand) {
+      outside.mtdSpend += sp;
+      if (day === cutoff) outside.ftdSpend += sp;
+      if (sp > 0) outside.names.add(b || "Unmapped");
+      return;
+    }
+    if (opt.brand && b !== opt.brand) return;
+    const m = get(mtdAcc, b);
+    m.spend += sp;
+    m.metaLeads += ml;
+    if (day === cutoff) {
+      const f = get(ftdAcc, b);
+      f.spend += sp;
+      f.metaLeads += ml;
+    }
+  });
+
+  leads.forEach((L) => {
+    const day = String(L.created_on || "").slice(0, 10);
+    if (day < monthStart || day > cutoff) return;
+    const b = L.campaign ? (campBrand[lc(L.campaign)] || L.brand || brandOf(L.campaign)) : (L.brand || "No campaign");
+    const ql = L.is_ql !== undefined ? !!L.is_ql : kind(L.status) === "ql";
+    if (!listedSet.has(b) && !opt.brand) {
+      outside.mtdCrm++;
+      if (day === cutoff) outside.ftdCrm++;
+      return;
+    }
+    if (opt.brand && b !== opt.brand) return;
+    const m = get(mtdAcc, b);
+    m.crm++;
+    if (ql) m.ql++;
+    if (day === cutoff) {
+      const f = get(ftdAcc, b);
+      f.crm++;
+      if (ql) f.ql++;
+    }
+  });
+
+  const posNum = (v) => { const x = Number(v); return isFinite(x) && x > 0 ? x : null; };
+  const rows = selectedBrands.map((b) => {
+    const tg = monthTargets[b] || {};
+    const mLeadsTgt = posNum(tg.leads);
+    const mBudgetTgt = posNum(tg.budget);
+    const tCpl = posNum(tg.cpl);
+    const ftdLeadsTgt = mLeadsTgt !== null ? mLeadsTgt / daysInMonth : null;
+    const mtdLeadsTgt = mLeadsTgt !== null ? (mLeadsTgt / daysInMonth) * daysElapsed : null;
+    const ftdBudgetTgt = mBudgetTgt !== null ? mBudgetTgt / daysInMonth : null;
+    const mtdBudgetTgt = mBudgetTgt !== null ? (mBudgetTgt / daysInMonth) * daysElapsed : null;
+
+    const f = ftdAcc[b] || { spend: 0, metaLeads: 0, crm: 0, ql: 0 };
+    const m = mtdAcc[b] || { spend: 0, metaLeads: 0, crm: 0, ql: 0 };
+    const mtdCpl = div(m.spend, m.metaLeads);
+    const cplAchPct = tCpl !== null && isNum(mtdCpl) && mtdCpl > 0 ? tCpl / mtdCpl : null;
+    const projectedLeads = daysElapsed > 0 ? (m.metaLeads / daysElapsed) * daysInMonth : null;
+    const leadPacePct = mLeadsTgt !== null && isNum(projectedLeads) ? projectedLeads / mLeadsTgt : null;
+
+    return {
+      brand: b,
+      hasTargets: mLeadsTgt !== null || mBudgetTgt !== null || tCpl !== null,
+      monthlyLeadTarget: mLeadsTgt !== null ? round2(mLeadsTgt) : null,
+      monthlyBudget: mBudgetTgt !== null ? round2(mBudgetTgt) : null,
+      targetCpl: tCpl !== null ? round2(tCpl) : null,
+      actualMtdCpl: isNum(mtdCpl) ? round2(mtdCpl) : null,
+      cplAchPct: round4(cplAchPct),
+      projectedMonthLeads: isNum(projectedLeads) ? round2(projectedLeads) : null,
+      leadPacePct: round4(leadPacePct),
+      ftd: buildTargetSide(ftdLeadsTgt, f.metaLeads, ftdBudgetTgt, f.spend, f.crm, f.ql),
+      mtd: buildTargetSide(mtdLeadsTgt, m.metaLeads, mtdBudgetTgt, m.spend, m.crm, m.ql)
+    };
+  });
+
+  // Totals: achieved totals sum all listed brands; achievement % denominators sum ONLY brands with that target set
+  const sumField = (fn) => { let s = 0, any = false; rows.forEach((r) => { const v = fn(r); if (isNum(v)) { s += v; any = true; } }); return any ? s : null; };
+  const ftdT = sumField((r) => r.ftd.leadTarget);
+  const ftdA = sumField((r) => r.ftd.leadAchieved) || 0;
+  const ftdAForT = sumField((r) => r.ftd.leadTarget !== null ? r.ftd.leadAchieved : null);
+  const ftdB = sumField((r) => r.ftd.budgetAllocated);
+  const ftdS = sumField((r) => r.ftd.actualSpend) || 0;
+  const ftdSForB = sumField((r) => r.ftd.budgetAllocated !== null ? r.ftd.actualSpend : null);
+  const ftdC = sumField((r) => r.ftd.crm) || 0;
+  const ftdQ = sumField((r) => r.ftd.ql) || 0;
+
+  const mtdT = sumField((r) => r.mtd.leadTarget);
+  const mtdA = sumField((r) => r.mtd.leadAchieved) || 0;
+  const mtdAForT = sumField((r) => r.mtd.leadTarget !== null ? r.mtd.leadAchieved : null);
+  const mtdB = sumField((r) => r.mtd.budgetAllocated);
+  const mtdS = sumField((r) => r.mtd.actualSpend) || 0;
+  const mtdSForB = sumField((r) => r.mtd.budgetAllocated !== null ? r.mtd.actualSpend : null);
+  const mtdC = sumField((r) => r.mtd.crm) || 0;
+  const mtdQ = sumField((r) => r.mtd.ql) || 0;
+
+  const mLeadTgtSum = sumField((r) => r.monthlyLeadTarget);
+  const mBudgetSum = sumField((r) => r.monthlyBudget);
+  const tCpls = rows.map((r) => r.targetCpl).filter((v) => isNum(v));
+  const commonTCpl = tCpls.length && tCpls.every((x) => x === tCpls[0]) ? tCpls[0] : null;
+  const totalMtdCpl = div(mtdS, mtdA);
+  const totalCplAch = commonTCpl !== null && isNum(totalMtdCpl) && totalMtdCpl > 0 ? commonTCpl / totalMtdCpl : null;
+  const totalProj = daysElapsed > 0 ? (mtdA / daysElapsed) * daysInMonth : null;
+
+  const total = {
+    brand: opt.brand || "Total",
+    hasTargets: rows.some((r) => r.hasTargets),
+    monthlyLeadTarget: mLeadTgtSum !== null ? round2(mLeadTgtSum) : null,
+    monthlyBudget: mBudgetSum !== null ? round2(mBudgetSum) : null,
+    targetCpl: commonTCpl !== null ? round2(commonTCpl) : null,
+    actualMtdCpl: isNum(totalMtdCpl) ? round2(totalMtdCpl) : null,
+    cplAchPct: round4(totalCplAch),
+    projectedMonthLeads: isNum(totalProj) ? round2(totalProj) : null,
+    leadPacePct: mLeadTgtSum !== null && isNum(totalProj) ? round4(totalProj / mLeadTgtSum) : null,
+    ftd: {
+      leadTarget: ftdT !== null ? round2(ftdT) : null,
+      leadAchieved: round2(ftdA),
+      leadAchPct: ftdT !== null ? round4(div(ftdAForT, ftdT)) : null,
+      budgetAllocated: ftdB !== null ? round2(ftdB) : null,
+      actualSpend: round2(ftdS),
+      spendPct: ftdB !== null ? round4(div(ftdSForB, ftdB)) : null,
+      crm: ftdC,
+      ql: ftdQ,
+      syncPct: ftdA > 0 ? round4(div(ftdC, ftdA)) : null,
+      cpl: isNum(div(ftdS, ftdA)) ? round2(div(ftdS, ftdA)) : null
+    },
+    mtd: {
+      leadTarget: mtdT !== null ? round2(mtdT) : null,
+      leadAchieved: round2(mtdA),
+      leadAchPct: mtdT !== null ? round4(div(mtdAForT, mtdT)) : null,
+      budgetAllocated: mtdB !== null ? round2(mtdB) : null,
+      actualSpend: round2(mtdS),
+      spendPct: mtdB !== null ? round4(div(mtdSForB, mtdB)) : null,
+      crm: mtdC,
+      ql: mtdQ,
+      syncPct: mtdA > 0 ? round4(div(mtdC, mtdA)) : null,
+      cpl: isNum(totalMtdCpl) ? round2(totalMtdCpl) : null
+    }
+  };
+
+  const missingBrands = rows.filter((r) => !r.hasTargets).map((r) => r.brand);
+  return {
+    month,
+    monthStart,
+    cutoff,
+    daysInMonth,
+    daysElapsed,
+    brand: opt.brand || "",
+    listedBrands: listed,
+    updatedAt: new Date().toISOString(),
+    missingTargetBrands: missingBrands,
+    outsideListedBrands: {
+      ftdSpend: round2(outside.ftdSpend),
+      mtdSpend: round2(outside.mtdSpend),
+      ftdCrm: outside.ftdCrm,
+      mtdCrm: outside.mtdCrm,
+      names: Array.from(outside.names)
+    },
+    total,
+    brands: rows.sort((a, b) => (b.mtd.actualSpend - a.mtd.actualSpend) || ((b.monthlyLeadTarget || 0) - (a.monthlyLeadTarget || 0)))
+  };
+}
+
 module.exports = { DAY_RE, send, same, sbFetch, sbAll, cronAllowed, orgFromApiKey, loadSettings, clean, lc, sha, phone10, phHash, emHash, isNum, div,
   istDay, addDays, istToMs, range, brander, wonSet, isWon, dealValue, channelOf, channelOfLead, AI_NAMES, MODELS, crmLeads, metaRows, performance, attribution, journey, journeys,
-  findLeads, trend, mobile, statusKinder, sourceBucketOf, isMetaWhatsAppRow, signalHealth, DEFINITIONS, inList, inChunks, credits };
+  findLeads, trend, mobile, targetReport, statusKinder, sourceBucketOf, isMetaWhatsAppRow, signalHealth, DEFINITIONS, inList, inChunks, credits };

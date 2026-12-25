@@ -247,6 +247,44 @@ test("mobile sources: Lead form & Landing page from CRM, WhatsApp contribution f
   }
 });
 
+test("targetReport: FTD & MTD target vs achieved follow Master Report math and keep missing targets null", async () => {
+  const cutoff = d(-1);
+  const ym = cutoff.slice(0, 7);
+  const dim = new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0)).getUTCDate();
+  const elapsed = Number(cutoff.slice(8, 10));
+  const S = Object.assign({}, S0, {
+    report: {
+      months: {
+        [ym]: {
+          brands: {
+            Nexus: { leads: 310, cpl: 150, budget: 31000 }
+          }
+        }
+      }
+    }
+  });
+  global.fetch = fakeFetch(S);
+  const rep = await U.targetReport(S, { day: cutoff });
+  const nx = rep.brands.find((b) => b.brand === "Nexus");
+  const co = rep.brands.find((b) => b.brand === "Coastal");
+  assert.strictEqual(rep.daysInMonth, dim);
+  assert.strictEqual(rep.daysElapsed, elapsed);
+  assert.strictEqual(nx.ftd.leadTarget, Math.round((310 / dim) * 100) / 100);
+  assert.strictEqual(nx.ftd.leadAchieved, 10);
+  assert.strictEqual(nx.ftd.crm, 2);
+  assert.strictEqual(nx.mtd.leadTarget, Math.round(((310 / dim) * elapsed) * 100) / 100);
+  assert.strictEqual(nx.mtd.leadAchieved, 20);
+  assert.strictEqual(nx.actualMtdCpl, 125);
+  assert.strictEqual(nx.cplAchPct, 1.2);
+  assert.strictEqual(co.hasTargets, false);
+  assert.strictEqual(co.ftd.leadTarget, null);
+  assert.strictEqual(co.ftd.leadAchPct, null);
+  assert.deepStrictEqual(rep.missingTargetBrands, ["Coastal"]);
+  assert.strictEqual(rep.outsideListedBrands.ftdSpend, 300);
+  assert.strictEqual(rep.total.ftd.leadTarget, nx.ftd.leadTarget);
+  assert.strictEqual(rep.total.ftd.leadAchPct, nx.ftd.leadAchPct, "total ach% excludes brands without targets");
+});
+
 (async () => {
   for (const [name, fn] of tests) {
     try { await DB.withOrg(ORG, fn); passed++; console.log("✓ " + name); } catch (e) { console.log("✗ " + name + "\n   " + e.message); }

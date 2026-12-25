@@ -22,17 +22,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Campaign
-import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.FilterAlt
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.TrackChanges
 import androidx.compose.material.icons.outlined.Campaign
-import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.FilterAlt
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.PieChart
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.TrackChanges
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -82,16 +82,16 @@ import com.example.ui.screens.LiveScreen
 import com.example.ui.screens.AskQlaritySheet
 import com.example.ui.screens.CampaignsScreen
 import com.example.ui.screens.LeadsScreen
-import com.example.ui.screens.OverviewScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SourcesScreen
+import com.example.ui.screens.TargetsScreen
 import com.example.ui.theme.Amber
 import com.example.ui.theme.Navy
 import com.example.ui.theme.QlarityTheme
 import kotlinx.serialization.Serializable
 
 @Serializable data object LiveRoute
-@Serializable data object OverviewRoute
+@Serializable data object TargetsRoute
 @Serializable data object CampaignsRoute
 @Serializable data object LeadsRoute
 @Serializable data object SourcesRoute
@@ -107,7 +107,7 @@ private data class NavItem(
 
 private val NAV_ITEMS = listOf(
     NavItem(LiveRoute, R.string.nav_live, Icons.Filled.Insights, Icons.Outlined.Insights, "nav_live"),
-    NavItem(OverviewRoute, R.string.nav_overview, Icons.Filled.Dashboard, Icons.Outlined.Dashboard, "nav_overview"),
+    NavItem(TargetsRoute, R.string.nav_targets, Icons.Filled.TrackChanges, Icons.Outlined.TrackChanges, "nav_targets"),
     NavItem(CampaignsRoute, R.string.nav_campaigns, Icons.Filled.Campaign, Icons.Outlined.Campaign, "nav_campaigns"),
     NavItem(LeadsRoute, R.string.nav_leads, Icons.Filled.FilterAlt, Icons.Outlined.FilterAlt, "nav_leads"),
     NavItem(SourcesRoute, R.string.nav_sources, Icons.Filled.PieChart, Icons.Outlined.PieChart, "nav_sources"),
@@ -225,7 +225,7 @@ private fun QlarityShell(
                     NAV_ITEMS.forEach { item ->
                         val selected = when (item.route) {
                             is LiveRoute -> currentDest?.hasRoute<LiveRoute>() == true
-                            is OverviewRoute -> currentDest?.hasRoute<OverviewRoute>() == true
+                            is TargetsRoute -> currentDest?.hasRoute<TargetsRoute>() == true
                             is CampaignsRoute -> currentDest?.hasRoute<CampaignsRoute>() == true
                             is LeadsRoute -> currentDest?.hasRoute<LeadsRoute>() == true
                             is SourcesRoute -> currentDest?.hasRoute<SourcesRoute>() == true
@@ -273,7 +273,7 @@ private fun QlarityShell(
                     NAV_ITEMS.forEach { item ->
                         val selected = when (item.route) {
                             is LiveRoute -> currentDest?.hasRoute<LiveRoute>() == true
-                            is OverviewRoute -> currentDest?.hasRoute<OverviewRoute>() == true
+                            is TargetsRoute -> currentDest?.hasRoute<TargetsRoute>() == true
                             is CampaignsRoute -> currentDest?.hasRoute<CampaignsRoute>() == true
                             is LeadsRoute -> currentDest?.hasRoute<LeadsRoute>() == true
                             is SourcesRoute -> currentDest?.hasRoute<SourcesRoute>() == true
@@ -338,16 +338,14 @@ private fun QlarityShell(
                                 onSignOut = liveVm::signOut
                             )
                         }
-                        composable<OverviewRoute> {
-                            OverviewScreen(
-                                uiState = uiState,
-                                snapshot = snap,
+                        composable<TargetsRoute> {
+                            TargetsScreen(
                                 liveState = liveState,
-                                liveDashboard = liveState.data,
-                                onSelectBrand = vm::selectBrand,
-                                onSelectLiveRange = liveVm::selectRange,
-                                onSelectLiveCustomRange = liveVm::selectCustomRange,
-                                onSelectLiveBrand = liveVm::selectBrand,
+                                onSelectMode = liveVm::selectTargetsMode,
+                                onSelectCutoffDay = liveVm::selectTargetsCutoffDay,
+                                onSelectBrand = liveVm::selectBrand,
+                                onRefresh = { liveVm.loadTargets(silent = false) },
+                                onSilentRefresh = { liveVm.loadTargets(silent = true) },
                                 onOpenAskQlarity = { showAskSheet = true },
                                 onOpenSources = {
                                     navController.navigate(SourcesRoute) {
@@ -355,8 +353,7 @@ private fun QlarityShell(
                                         launchSingleTop = true
                                         restoreState = true
                                     }
-                                },
-                                onGoLive = goLive
+                                }
                             )
                         }
                         composable<CampaignsRoute> {
@@ -407,7 +404,10 @@ private fun QlarityShell(
                                 onClearLocalData = vm::clearLocalData,
                                 onGoLive = goLive,
                                 onSyncWorkspace = liveVm::syncAndCheckUpdate,
-                                onCheckUpdate = liveVm::checkForUpdate
+                                onCheckUpdate = liveVm::checkForUpdate,
+                                onInstallUpdate = liveVm::installOrDownloadUpdate,
+                                onCancelUpdateDownload = liveVm::cancelUpdateDownload,
+                                onResumeFromSettings = liveVm::onResumeFromInstallPermission
                             )
                         }
                     }

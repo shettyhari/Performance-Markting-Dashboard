@@ -3,7 +3,7 @@
     <string name="app_tagline">Your Business. Your Data. Complete Clarity.</string>
 
     <string name="nav_live">Live</string>
-    <string name="nav_overview">Overview</string>
+    <string name="nav_targets">Targets</string>
     <string name="nav_campaigns">Campaigns</string>
     <string name="nav_leads">Leads</string>
     <string name="nav_sources">Sources</string>
@@ -39,6 +39,10 @@
     <string name="action_sync_web">Sync web</string>
     <string name="action_check_update">Check update</string>
     <string name="action_download_update">Download update</string>
+    <string name="action_install_update">Install update</string>
+    <string name="action_allow_install">Allow &amp; install</string>
+    <string name="action_cancel_download">Cancel</string>
+    <string name="action_open_browser">Open in browser</string>
 
     <string name="empty_go_live">Go to Live tab</string>
     <string name="live_badge">Live</string>
@@ -58,6 +62,11 @@
     <string name="date_range_apply">Apply</string>
     <string name="date_range_cancel">Cancel</string>
     <string name="cd_select_date_range">Select date range</string>
+    <string name="cd_select_cutoff_date">Select cutoff date</string>
+    <string name="cd_refresh_targets">Refresh targets report</string>
+    <string name="filter_cutoff_date">Cutoff date</string>
+    <string name="targets_cutoff_picker_title">Select report cutoff date</string>
+    <string name="targets_realtime_badge">REAL-TIME</string>
     <string name="cd_filter">Filter</string>
     <string name="cd_theme_toggle">Toggle dark theme</string>
 </resources>

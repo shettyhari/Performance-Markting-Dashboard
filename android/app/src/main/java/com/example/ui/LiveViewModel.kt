@@ -5,9 +5,11 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
 import com.example.data.remote.AppReleaseInfo
+import com.example.data.remote.AppUpdateInstaller
 import com.example.data.remote.LiveApiException
 import com.example.data.remote.LiveDashboard
 import com.example.data.remote.LiveSessionStore
+import com.example.data.remote.LiveTargetReport
 import com.example.data.remote.LiveWorkspace
 import com.example.data.remote.QlarityLiveApi
 import kotlinx.coroutines.CancellationException
@@ -17,7 +19,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-
+import java.io.File
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
@@ -30,6 +32,12 @@ enum class LiveRange(val label: String, val days: Int) {
     D30("30 days", 30),
     D90("90 days", 90),
     CUSTOM("Custom", 0)
+}
+
+enum class TargetsMode(val label: String) {
+    BOTH("Both"),
+    FTD("FTD"),
+    MTD("MTD")
 }
 
 data class LiveUiState(
@@ -45,7 +53,19 @@ data class LiveUiState(
     val brand: String? = null,
     val data: LiveDashboard? = null,
     val loadedAtMs: Long? = null,
+    val targetReport: LiveTargetReport? = null,
+    val targetsBusy: Boolean = false,
+    val targetsError: String? = null,
+    val targetsCutoffDay: String? = null,
+    val targetsMode: TargetsMode = TargetsMode.BOTH,
+    val targetsLoadedAtMs: Long? = null,
     val checkingUpdate: Boolean = false,
+    val downloadingUpdate: Boolean = false,
+    val downloadProgress: Float? = null,
+    val downloadedBytes: Long = 0L,
+    val totalDownloadBytes: Long? = null,
+    val downloadedApkPath: String? = null,
+    val needsInstallPermission: Boolean = false,
     val latestRelease: AppReleaseInfo? = null,
     val updateAvailable: Boolean = false,
     val updateMessage: String? = null
@@ -58,6 +78,9 @@ class LiveViewModel(app: Application) : AndroidViewModel(app) {
     private val _state = MutableStateFlow(LiveUiState(email = store.email))
     val state: StateFlow<LiveUiState> = _state.asStateFlow()
     private var loadJob: Job? = null
+    private var targetsJob: Job? = null
+    private var updateJob: Job? = null
+    private var pendingInstallAfterPermission: Boolean = false
 
     init {
         if (store.token != null) restore()
@@ -75,7 +98,10 @@ class LiveViewModel(app: Application) : AndroidViewModel(app) {
                     it.copy(busy = false, workspaces = list, workspace = last,
                         phase = if (last != null) LivePhase.READY else LivePhase.PICK_WORKSPACE)
                 }
-                if (last != null) load()
+                if (last != null) {
+                    load()
+                    loadTargets()
+                }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 handle(e as? LiveApiException ?: LiveApiException("Couldn't read Qlarity's answer. Try again."))
@@ -105,7 +131,10 @@ class LiveViewModel(app: Application) : AndroidViewModel(app) {
                     it.copy(busy = false, workspaces = list, workspace = only,
                         phase = if (only != null) LivePhase.READY else LivePhase.PICK_WORKSPACE)
                 }
-                if (only != null) load()
+                if (only != null) {
+                    load()
+                    loadTargets()
+                }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 handle(e as? LiveApiException ?: LiveApiException("Couldn't read Qlarity's answer. Try again."))
@@ -115,13 +144,27 @@ class LiveViewModel(app: Application) : AndroidViewModel(app) {
 
     fun pickWorkspace(ws: LiveWorkspace) {
         store.saveWorkspace(ws.id)
-        _state.update { it.copy(workspace = ws, phase = LivePhase.READY, brand = null, data = null, error = null) }
+        targetsJob?.cancel()
+        _state.update {
+            it.copy(
+                workspace = ws,
+                phase = LivePhase.READY,
+                brand = null,
+                data = null,
+                targetReport = null,
+                targetsCutoffDay = null,
+                targetsError = null,
+                error = null
+            )
+        }
         load()
+        loadTargets()
     }
 
     fun changeWorkspace() {
         loadJob?.cancel()
-        _state.update { it.copy(phase = LivePhase.PICK_WORKSPACE, busy = false, error = null) }
+        targetsJob?.cancel()
+        _state.update { it.copy(phase = LivePhase.PICK_WORKSPACE, busy = false, targetsBusy = false, error = null) }
     }
 
     fun selectRange(r: LiveRange) {
@@ -148,18 +191,79 @@ class LiveViewModel(app: Application) : AndroidViewModel(app) {
         if (b == _state.value.brand) return
         _state.update { it.copy(brand = b) }
         load()
+        loadTargets()
     }
 
-    fun refresh() = load()
+    fun selectTargetsMode(mode: TargetsMode) {
+        _state.update { it.copy(targetsMode = mode) }
+    }
 
-    /** Checks the web app server for a newer APK release and its published feature notes. */
-    fun checkForUpdate() {
-        if (_state.value.checkingUpdate) return
-        _state.update { it.copy(checkingUpdate = true, updateMessage = null) }
+    fun selectTargetsCutoffDay(dayIso: String?) {
+        if (dayIso == _state.value.targetsCutoffDay) return
+        _state.update { it.copy(targetsCutoffDay = dayIso) }
+        loadTargets()
+    }
+
+    fun loadTargets(silent: Boolean = false) {
+        val token = store.token ?: return
+        val ws = _state.value.workspace ?: return
+        if (silent && _state.value.targetsBusy) return
+        targetsJob?.cancel()
+        _state.update { it.copy(targetsBusy = true, targetsError = if (silent) it.targetsError else null) }
+        targetsJob = viewModelScope.launch {
+            try {
+                val s = _state.value
+                val rep = api.targetReport(token, ws.id, s.targetsCutoffDay, s.brand)
+                _state.update {
+                    it.copy(
+                        targetsBusy = false,
+                        targetsError = null,
+                        targetReport = rep,
+                        targetsLoadedAtMs = System.currentTimeMillis()
+                    )
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                val apiEx = e as? LiveApiException
+                if (apiEx?.status == 401) {
+                    handle(apiEx)
+                } else {
+                    _state.update {
+                        it.copy(
+                            targetsBusy = false,
+                            targetsError = apiEx?.message ?: "Couldn't load targets report right now."
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun refresh() {
+        load()
+        loadTargets()
+    }
+
+    /** Checks the web app server for a newer APK release; when triggered from Check update, downloads and installs it automatically. */
+    fun checkForUpdate(autoDownloadAndInstall: Boolean = true) {
+        if (_state.value.checkingUpdate || _state.value.downloadingUpdate) return
+        _state.update { it.copy(checkingUpdate = true, updateMessage = null, needsInstallPermission = false) }
         viewModelScope.launch {
             try {
                 val rel = api.appRelease()
                 val hasNewer = rel.versionCode > BuildConfig.VERSION_CODE && rel.apkAvailable && !rel.downloadUrl.isNullOrBlank()
+                if (hasNewer && autoDownloadAndInstall) {
+                    _state.update {
+                        it.copy(
+                            checkingUpdate = false,
+                            latestRelease = rel,
+                            updateAvailable = true,
+                            updateMessage = "Found v${rel.versionName}. Downloading update…"
+                        )
+                    }
+                    downloadAndInstallUpdate(rel)
+                    return@launch
+                }
                 val msg = when {
                     hasNewer -> "New version v${rel.versionName} (build ${rel.versionCode}) is ready to download."
                     rel.versionCode > BuildConfig.VERSION_CODE -> "Version v${rel.versionName} is listed on the server, but no APK download link is published yet."
@@ -185,6 +289,146 @@ class LiveViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun installOrDownloadUpdate() {
+        val s = _state.value
+        if (s.downloadingUpdate) return
+        val existingPath = s.downloadedApkPath
+        if (!existingPath.isNullOrBlank()) {
+            val file = File(existingPath)
+            if (file.exists() && file.length() > 0L) {
+                launchOrRequestInstall(file, s.latestRelease?.versionName)
+                return
+            }
+        }
+        val rel = s.latestRelease ?: return
+        if (rel.apkAvailable && !rel.downloadUrl.isNullOrBlank()) {
+            downloadAndInstallUpdate(rel)
+        }
+    }
+
+    fun cancelUpdateDownload() {
+        updateJob?.cancel()
+        updateJob = null
+        pendingInstallAfterPermission = false
+        AppUpdateInstaller.clearCachedApk(getApplication())
+        _state.update {
+            it.copy(
+                downloadingUpdate = false,
+                downloadProgress = null,
+                downloadedBytes = 0L,
+                totalDownloadBytes = null,
+                downloadedApkPath = null,
+                needsInstallPermission = false,
+                updateMessage = "Update download cancelled."
+            )
+        }
+    }
+
+    fun onResumeFromInstallPermission() {
+        if (!pendingInstallAfterPermission) return
+        val path = _state.value.downloadedApkPath ?: return
+        val file = File(path)
+        if (!file.exists() || file.length() <= 0L) return
+        if (AppUpdateInstaller.canInstallPackages(getApplication())) {
+            pendingInstallAfterPermission = false
+            launchOrRequestInstall(file, _state.value.latestRelease?.versionName)
+        }
+    }
+
+    private fun downloadAndInstallUpdate(rel: AppReleaseInfo) {
+        val url = rel.downloadUrl ?: return
+        val app = getApplication<Application>()
+        updateJob?.cancel()
+        _state.update {
+            it.copy(
+                downloadingUpdate = true,
+                downloadProgress = if (rel.fileSizeBytes != null && rel.fileSizeBytes > 0L) 0f else null,
+                downloadedBytes = 0L,
+                totalDownloadBytes = rel.fileSizeBytes,
+                downloadedApkPath = null,
+                needsInstallPermission = false,
+                updateMessage = "Downloading v${rel.versionName}…"
+            )
+        }
+        updateJob = viewModelScope.launch {
+            try {
+                val apk = AppUpdateInstaller.downloadApk(
+                    context = app,
+                    downloadUrl = url,
+                    expectedSizeBytes = rel.fileSizeBytes
+                ) { downloaded, total ->
+                    val pct = if (total != null && total > 0L) (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f) else null
+                    _state.update {
+                        it.copy(
+                            downloadedBytes = downloaded,
+                            totalDownloadBytes = total,
+                            downloadProgress = pct
+                        )
+                    }
+                }
+                _state.update {
+                    it.copy(
+                        downloadingUpdate = false,
+                        downloadProgress = 1f,
+                        downloadedApkPath = apk.absolutePath
+                    )
+                }
+                launchOrRequestInstall(apk, rel.versionName)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update {
+                    it.copy(
+                        downloadingUpdate = false,
+                        downloadProgress = null,
+                        downloadedBytes = 0L,
+                        totalDownloadBytes = null,
+                        updateMessage = (e as? LiveApiException)?.message ?: "Couldn't download the update. Try again."
+                    )
+                }
+            }
+        }
+    }
+
+    private fun launchOrRequestInstall(apkFile: File, versionName: String?) {
+        val app = getApplication<Application>()
+        val verLabel = versionName?.takeIf { it.isNotBlank() }?.let { " v$it" }.orEmpty()
+        if (!AppUpdateInstaller.canInstallPackages(app)) {
+            pendingInstallAfterPermission = true
+            val opened = if (_state.value.needsInstallPermission) {
+                AppUpdateInstaller.openInstallPermissionSettings(app)
+            } else {
+                true
+            }
+            _state.update {
+                it.copy(
+                    needsInstallPermission = true,
+                    updateMessage = if (opened && it.needsInstallPermission) {
+                        "Enable \"Allow from this source\" for Qlarity, then return to finish installing$verLabel."
+                    } else {
+                        "Update$verLabel downloaded. Tap \"Allow & install\" to permit Qlarity to install updates."
+                    }
+                )
+            }
+            return
+        }
+        pendingInstallAfterPermission = false
+        val launched = AppUpdateInstaller.launchInstaller(app, apkFile)
+        _state.update {
+            if (launched.isSuccess) {
+                it.copy(
+                    needsInstallPermission = false,
+                    updateMessage = "Update$verLabel downloaded. Confirm the Android installer prompt to finish."
+                )
+            } else {
+                it.copy(
+                    needsInstallPermission = false,
+                    updateMessage = "Couldn't open the Android installer. Tap Install update or Open in browser."
+                )
+            }
+        }
+    }
+
     /** Re-syncs workspaces, live metrics, and server feature flags with the web app, then checks for app updates. */
     fun syncAndCheckUpdate() {
         val token = store.token
@@ -203,20 +447,26 @@ class LiveViewModel(app: Application) : AndroidViewModel(app) {
                             busy = false
                         )
                     }
-                    if (active != null) load()
+                    if (active != null) {
+                        load()
+                        loadTargets()
+                    }
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
                     handle(e as? LiveApiException ?: LiveApiException("Couldn't sync with Qlarity. Try again."))
                 }
             }
         }
-        checkForUpdate()
+        checkForUpdate(autoDownloadAndInstall = false)
     }
 
     fun dismissError() = _state.update { it.copy(error = null) }
 
     fun signOut() {
         loadJob?.cancel()
+        targetsJob?.cancel()
+        updateJob?.cancel()
+        pendingInstallAfterPermission = false
         store.clear()
         _state.value = LiveUiState(email = store.email)
     }

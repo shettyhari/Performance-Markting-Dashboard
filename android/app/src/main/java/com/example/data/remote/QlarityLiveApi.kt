@@ -2,6 +2,8 @@ package com.example.data.remote
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -99,6 +101,56 @@ data class AppReleaseInfo(
     val updatedAt: String?,
     val releaseNotes: String,
     val features: List<String>
+)
+
+data class LiveTargetSide(
+    val leadTarget: Double?,
+    val leadAchieved: Double,
+    val leadAchPct: Double?,
+    val budgetAllocated: Double?,
+    val actualSpend: Double,
+    val spendPct: Double?,
+    val crm: Int,
+    val ql: Int,
+    val syncPct: Double?,
+    val cpl: Double?
+)
+
+data class LiveBrandTarget(
+    val brand: String,
+    val hasTargets: Boolean,
+    val monthlyLeadTarget: Double?,
+    val monthlyBudget: Double?,
+    val targetCpl: Double?,
+    val actualMtdCpl: Double?,
+    val cplAchPct: Double?,
+    val projectedMonthLeads: Double?,
+    val leadPacePct: Double?,
+    val ftd: LiveTargetSide,
+    val mtd: LiveTargetSide
+)
+
+data class LiveTargetOutside(
+    val ftdSpend: Double,
+    val mtdSpend: Double,
+    val ftdCrm: Int,
+    val mtdCrm: Int,
+    val names: List<String>
+)
+
+data class LiveTargetReport(
+    val month: String,
+    val monthStart: String,
+    val cutoff: String,
+    val daysInMonth: Int,
+    val daysElapsed: Int,
+    val brand: String,
+    val listedBrands: List<String>,
+    val updatedAt: String,
+    val missingTargetBrands: List<String>,
+    val outsideListedBrands: LiveTargetOutside,
+    val total: LiveBrandTarget,
+    val brands: List<LiveBrandTarget>
 )
 
 data class LiveDashboard(
@@ -232,6 +284,301 @@ class QlarityLiveApi(private val baseUrl: String = QLARITY_BASE_URL) {
             features = o.optJSONArray("features").strings()
         )
     }
+
+    /**
+     * Fetches real-time MTD & FTD Target vs Achieved report.
+     * Uses /api/suite?op=targets when available; if the live backend hasn't been redeployed yet (400/404),
+     * reads the real monthly targets directly from org_settings (RLS-scoped) and combines live FTD & MTD data.
+     */
+    suspend fun targetReport(
+        token: String,
+        workspaceId: String,
+        cutoffDay: String?,
+        brand: String?
+    ): LiveTargetReport {
+        val headers = mapOf("authorization" to "Bearer $token", "x-org-id" to workspaceId)
+        val q = StringBuilder("$baseUrl/api/suite?op=targets")
+        if (!cutoffDay.isNullOrBlank()) q.append("&day=").append(URLEncoder.encode(cutoffDay, "UTF-8"))
+        if (!brand.isNullOrBlank()) q.append("&brand=").append(URLEncoder.encode(brand, "UTF-8"))
+        try {
+            val json = request(q.toString(), "GET", null, headers) as? JSONObject
+                ?: throw LiveApiException("The server sent an empty targets report.")
+            return parseTargetReport(json)
+        } catch (e: LiveApiException) {
+            val isLegacyMissingOp = e.status == 400 || e.status == 404
+            if (!isLegacyMissingOp) throw e
+        }
+        return fetchTargetReportFallback(token, workspaceId, cutoffDay, brand)
+    }
+
+    private suspend fun ensureApiUrl(): String {
+        apiUrl?.let { return it }
+        val cfg = request("$baseUrl/api/config", "GET") as? JSONObject
+        val url = cfg?.optString("apiUrl").orEmpty().trimEnd('/')
+        if (url.isBlank()) throw LiveApiException("The Qlarity server isn't reachable right now.")
+        apiUrl = url
+        return url
+    }
+
+    private suspend fun fetchTargetReportFallback(
+        token: String,
+        workspaceId: String,
+        cutoffDay: String?,
+        brand: String?
+    ): LiveTargetReport = coroutineScope {
+        val headers = mapOf("authorization" to "Bearer $token", "x-org-id" to workspaceId)
+        // Determine cutoff day in workspace time zone by querying today's dashboard first when cutoffDay is blank
+        val resolvedCutoff = if (!cutoffDay.isNullOrBlank()) {
+            cutoffDay
+        } else {
+            val td = dashboard(token, workspaceId, 1, brand)
+            td.to.ifBlank { java.time.LocalDate.now().toString() }
+        }
+        val ym = resolvedCutoff.take(7)
+        val monthStart = "$ym-01"
+        val dateObj = java.time.LocalDate.parse(resolvedCutoff)
+        val daysInMonth = dateObj.lengthOfMonth()
+        val daysElapsed = dateObj.dayOfMonth.coerceIn(1, daysInMonth)
+
+        val settingsDeferred = async(Dispatchers.IO) {
+            runCatching {
+                val api = ensureApiUrl()
+                val arr = request("$api/rest/v1/org_settings?select=settings", "GET", null, headers) as? JSONArray
+                arr?.optJSONObject(0)?.optJSONObject("settings")
+            }.getOrNull()
+        }
+        val ftdDeferred = async(Dispatchers.IO) {
+            dashboard(token, workspaceId, 0, brand, from = resolvedCutoff, to = resolvedCutoff)
+        }
+        val mtdDeferred = async(Dispatchers.IO) {
+            dashboard(token, workspaceId, 0, brand, from = monthStart, to = resolvedCutoff)
+        }
+
+        val settings = settingsDeferred.await()
+        val ftdDash = ftdDeferred.await()
+        val mtdDash = mtdDeferred.await()
+
+        val monthTargets = settings
+            ?.optJSONObject("report")
+            ?.optJSONObject("months")
+            ?.optJSONObject(ym)
+            ?.optJSONObject("brands")
+
+        val listed = mtdDash.listedBrands.ifEmpty { mtdDash.brands.map { it.brand }.filter { it.isNotBlank() } }
+        val selectedBrands = if (!brand.isNullOrBlank()) listOf(brand) else listed
+        val ftdByBrand = ftdDash.brands.associateBy { it.brand }
+        val mtdByBrand = mtdDash.brands.associateBy { it.brand }
+
+        fun posNum(o: JSONObject?, k: String): Double? =
+            o?.num(k)?.takeIf { it > 0.0 }
+
+        fun side(tL: Double?, aL: Double, tB: Double?, aS: Double, crm: Int, ql: Int) = LiveTargetSide(
+            leadTarget = tL,
+            leadAchieved = aL,
+            leadAchPct = if (tL != null && tL > 0.0) aL / tL else null,
+            budgetAllocated = tB,
+            actualSpend = aS,
+            spendPct = if (tB != null && tB > 0.0) aS / tB else null,
+            crm = crm,
+            ql = ql,
+            syncPct = if (aL > 0.0) crm.toDouble() / aL else null,
+            cpl = if (aL > 0.0) aS / aL else null
+        )
+
+        val rows = selectedBrands.map { b ->
+            val tg = monthTargets?.optJSONObject(b)
+            val mLeadsT = posNum(tg, "leads")
+            val mBudgetT = posNum(tg, "budget")
+            val tCpl = posNum(tg, "cpl")
+            val f = ftdByBrand[b]
+            val m = mtdByBrand[b]
+            val ftdLeads = f?.metaLeads ?: 0.0
+            val ftdSpend = f?.spend ?: 0.0
+            val ftdCrm = f?.crm ?: 0
+            val ftdQl = f?.ql ?: 0
+            val mtdLeads = m?.metaLeads ?: 0.0
+            val mtdSpend = m?.spend ?: 0.0
+            val mtdCrm = m?.crm ?: 0
+            val mtdQl = m?.ql ?: 0
+            val mtdCpl = if (mtdLeads > 0.0) mtdSpend / mtdLeads else null
+            val projLeads = (mtdLeads / daysElapsed.toDouble()) * daysInMonth.toDouble()
+            LiveBrandTarget(
+                brand = b,
+                hasTargets = mLeadsT != null || mBudgetT != null || tCpl != null,
+                monthlyLeadTarget = mLeadsT,
+                monthlyBudget = mBudgetT,
+                targetCpl = tCpl,
+                actualMtdCpl = mtdCpl,
+                cplAchPct = if (tCpl != null && mtdCpl != null && mtdCpl > 0.0) tCpl / mtdCpl else null,
+                projectedMonthLeads = projLeads,
+                leadPacePct = if (mLeadsT != null && mLeadsT > 0.0) projLeads / mLeadsT else null,
+                ftd = side(
+                    tL = mLeadsT?.div(daysInMonth),
+                    aL = ftdLeads,
+                    tB = mBudgetT?.div(daysInMonth),
+                    aS = ftdSpend,
+                    crm = ftdCrm,
+                    ql = ftdQl
+                ),
+                mtd = side(
+                    tL = mLeadsT?.let { (it / daysInMonth) * daysElapsed },
+                    aL = mtdLeads,
+                    tB = mBudgetT?.let { (it / daysInMonth) * daysElapsed },
+                    aS = mtdSpend,
+                    crm = mtdCrm,
+                    ql = mtdQl
+                )
+            )
+        }.sortedWith(compareByDescending<LiveBrandTarget> { it.mtd.actualSpend }.thenByDescending { it.monthlyLeadTarget ?: 0.0 })
+
+        fun sumOpt(sel: (LiveBrandTarget) -> Double?): Double? {
+            var any = false
+            var sum = 0.0
+            rows.forEach { r ->
+                val v = sel(r)
+                if (v != null) { sum += v; any = true }
+            }
+            return if (any) sum else null
+        }
+
+        val ftdT = sumOpt { it.ftd.leadTarget }
+        val ftdA = rows.sumOf { it.ftd.leadAchieved }
+        val ftdAForT = sumOpt { if (it.ftd.leadTarget != null) it.ftd.leadAchieved else null }
+        val ftdB = sumOpt { it.ftd.budgetAllocated }
+        val ftdS = rows.sumOf { it.ftd.actualSpend }
+        val ftdSForB = sumOpt { if (it.ftd.budgetAllocated != null) it.ftd.actualSpend else null }
+        val ftdC = rows.sumOf { it.ftd.crm }
+        val ftdQ = rows.sumOf { it.ftd.ql }
+
+        val mtdT = sumOpt { it.mtd.leadTarget }
+        val mtdA = rows.sumOf { it.mtd.leadAchieved }
+        val mtdAForT = sumOpt { if (it.mtd.leadTarget != null) it.mtd.leadAchieved else null }
+        val mtdB = sumOpt { it.mtd.budgetAllocated }
+        val mtdS = rows.sumOf { it.mtd.actualSpend }
+        val mtdSForB = sumOpt { if (it.mtd.budgetAllocated != null) it.mtd.actualSpend else null }
+        val mtdC = rows.sumOf { it.mtd.crm }
+        val mtdQ = rows.sumOf { it.mtd.ql }
+
+        val mLeadSum = sumOpt { it.monthlyLeadTarget }
+        val mBudSum = sumOpt { it.monthlyBudget }
+        val tCpls = rows.mapNotNull { it.targetCpl }
+        val commonCpl = if (tCpls.isNotEmpty() && tCpls.all { it == tCpls[0] }) tCpls[0] else null
+        val totMtdCpl = if (mtdA > 0.0) mtdS / mtdA else null
+        val totProj = (mtdA / daysElapsed.toDouble()) * daysInMonth.toDouble()
+
+        val totalRow = LiveBrandTarget(
+            brand = brand?.takeIf { it.isNotBlank() } ?: "Total",
+            hasTargets = rows.any { it.hasTargets },
+            monthlyLeadTarget = mLeadSum,
+            monthlyBudget = mBudSum,
+            targetCpl = commonCpl,
+            actualMtdCpl = totMtdCpl,
+            cplAchPct = if (commonCpl != null && totMtdCpl != null && totMtdCpl > 0.0) commonCpl / totMtdCpl else null,
+            projectedMonthLeads = totProj,
+            leadPacePct = if (mLeadSum != null && mLeadSum > 0.0) totProj / mLeadSum else null,
+            ftd = LiveTargetSide(
+                leadTarget = ftdT,
+                leadAchieved = ftdA,
+                leadAchPct = if (ftdT != null && ftdT > 0.0 && ftdAForT != null) ftdAForT / ftdT else null,
+                budgetAllocated = ftdB,
+                actualSpend = ftdS,
+                spendPct = if (ftdB != null && ftdB > 0.0 && ftdSForB != null) ftdSForB / ftdB else null,
+                crm = ftdC,
+                ql = ftdQ,
+                syncPct = if (ftdA > 0.0) ftdC.toDouble() / ftdA else null,
+                cpl = if (ftdA > 0.0) ftdS / ftdA else null
+            ),
+            mtd = LiveTargetSide(
+                leadTarget = mtdT,
+                leadAchieved = mtdA,
+                leadAchPct = if (mtdT != null && mtdT > 0.0 && mtdAForT != null) mtdAForT / mtdT else null,
+                budgetAllocated = mtdB,
+                actualSpend = mtdS,
+                spendPct = if (mtdB != null && mtdB > 0.0 && mtdSForB != null) mtdSForB / mtdB else null,
+                crm = mtdC,
+                ql = mtdQ,
+                syncPct = if (mtdA > 0.0) mtdC.toDouble() / mtdA else null,
+                cpl = totMtdCpl
+            )
+        )
+
+        val outsideNames = (ftdDash.outsideListedBrands + mtdDash.outsideListedBrands)
+            .filter { it.spend > 0 || it.crm > 0 }
+            .map { it.brand.ifBlank { "Unmapped" } }
+            .distinct()
+
+        LiveTargetReport(
+            month = ym,
+            monthStart = monthStart,
+            cutoff = resolvedCutoff,
+            daysInMonth = daysInMonth,
+            daysElapsed = daysElapsed,
+            brand = brand.orEmpty(),
+            listedBrands = listed,
+            updatedAt = java.time.Instant.now().toString(),
+            missingTargetBrands = rows.filter { !it.hasTargets }.map { it.brand },
+            outsideListedBrands = LiveTargetOutside(
+                ftdSpend = ftdDash.outsideListedBrands.sumOf { it.spend },
+                mtdSpend = mtdDash.outsideListedBrands.sumOf { it.spend },
+                ftdCrm = ftdDash.outsideListedBrands.sumOf { it.crm },
+                mtdCrm = mtdDash.outsideListedBrands.sumOf { it.crm },
+                names = outsideNames
+            ),
+            total = totalRow,
+            brands = rows
+        )
+    }
+
+    private fun parseTargetReport(o: JSONObject): LiveTargetReport {
+        val out = o.optJSONObject("outsideListedBrands") ?: JSONObject()
+        return LiveTargetReport(
+            month = o.str("month"),
+            monthStart = o.str("monthStart"),
+            cutoff = o.str("cutoff"),
+            daysInMonth = o.optInt("daysInMonth", 30),
+            daysElapsed = o.optInt("daysElapsed", 1),
+            brand = o.str("brand"),
+            listedBrands = o.optJSONArray("listedBrands").strings(),
+            updatedAt = o.str("updatedAt"),
+            missingTargetBrands = o.optJSONArray("missingTargetBrands").strings(),
+            outsideListedBrands = LiveTargetOutside(
+                ftdSpend = out.num("ftdSpend") ?: 0.0,
+                mtdSpend = out.num("mtdSpend") ?: 0.0,
+                ftdCrm = out.optInt("ftdCrm"),
+                mtdCrm = out.optInt("mtdCrm"),
+                names = out.optJSONArray("names").strings()
+            ),
+            total = parseBrandTarget(o.optJSONObject("total") ?: JSONObject()),
+            brands = o.optJSONArray("brands").objects().map(::parseBrandTarget)
+        )
+    }
+
+    private fun parseBrandTarget(o: JSONObject) = LiveBrandTarget(
+        brand = o.str("brand"),
+        hasTargets = o.optBoolean("hasTargets", false),
+        monthlyLeadTarget = o.num("monthlyLeadTarget"),
+        monthlyBudget = o.num("monthlyBudget"),
+        targetCpl = o.num("targetCpl"),
+        actualMtdCpl = o.num("actualMtdCpl"),
+        cplAchPct = o.num("cplAchPct"),
+        projectedMonthLeads = o.num("projectedMonthLeads"),
+        leadPacePct = o.num("leadPacePct"),
+        ftd = parseTargetSide(o.optJSONObject("ftd") ?: JSONObject()),
+        mtd = parseTargetSide(o.optJSONObject("mtd") ?: JSONObject())
+    )
+
+    private fun parseTargetSide(o: JSONObject) = LiveTargetSide(
+        leadTarget = o.num("leadTarget"),
+        leadAchieved = o.num("leadAchieved") ?: 0.0,
+        leadAchPct = o.num("leadAchPct"),
+        budgetAllocated = o.num("budgetAllocated"),
+        actualSpend = o.num("actualSpend") ?: 0.0,
+        spendPct = o.num("spendPct"),
+        crm = o.optInt("crm"),
+        ql = o.optInt("ql"),
+        syncPct = o.num("syncPct"),
+        cpl = o.num("cpl")
+    )
 
     private fun parseDashboard(o: JSONObject): LiveDashboard {
         val ws = o.optJSONObject("workspace") ?: JSONObject()
