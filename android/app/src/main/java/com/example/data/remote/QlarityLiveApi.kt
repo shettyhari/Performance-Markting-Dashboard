@@ -465,6 +465,8 @@ class QlarityLiveApi(private val baseUrl: String = QLARITY_BASE_URL) {
         val commonCpl = if (tCpls.isNotEmpty() && tCpls.all { it == tCpls[0] }) tCpls[0] else null
         val totMtdCpl = if (mtdA > 0.0) mtdS / mtdA else null
         val totProj = (mtdA / daysElapsed.toDouble()) * daysInMonth.toDouble()
+        // Pace compares like with like: only the brands that have a monthly lead target
+        val paceProj = sumOpt { if (it.monthlyLeadTarget != null) it.projectedMonthLeads else null }
 
         val totalRow = LiveBrandTarget(
             brand = brand?.takeIf { it.isNotBlank() } ?: "Total",
@@ -475,7 +477,7 @@ class QlarityLiveApi(private val baseUrl: String = QLARITY_BASE_URL) {
             actualMtdCpl = totMtdCpl,
             cplAchPct = if (commonCpl != null && totMtdCpl != null && totMtdCpl > 0.0) commonCpl / totMtdCpl else null,
             projectedMonthLeads = totProj,
-            leadPacePct = if (mLeadSum != null && mLeadSum > 0.0) totProj / mLeadSum else null,
+            leadPacePct = if (mLeadSum != null && mLeadSum > 0.0 && paceProj != null) paceProj / mLeadSum else null,
             ftd = LiveTargetSide(
                 leadTarget = ftdT,
                 leadAchieved = ftdA,
@@ -651,6 +653,16 @@ class QlarityLiveApi(private val baseUrl: String = QLARITY_BASE_URL) {
         )
     }
 
+    /** Share = the source's CRM leads ÷ all CRM leads (the web backend's rule). Meta's WhatsApp count never goes into a share;
+     *  WhatsApp is N/A when Meta reports conversations but no CRM lead is recognised as WhatsApp. */
+    private fun withCrmShares(rows: List<LiveSourceStat>): List<LiveSourceStat> {
+        val totalCrm = rows.sumOf { it.crm }
+        return rows.map { row ->
+            val untracked = row.crm == 0 && (row.metaLeads ?: 0.0) > 0.0
+            row.copy(sharePct = if (totalCrm > 0 && !untracked) row.crm.toDouble() / totalCrm else null)
+        }
+    }
+
     private fun reconcileMetaWhatsAppSources(
         serverSources: List<LiveSourceStat>,
         campaigns: List<LiveStats>
@@ -698,10 +710,7 @@ class QlarityLiveApi(private val baseUrl: String = QLARITY_BASE_URL) {
                     )
                 }
             }
-            val totalVol = updated.sumOf { it.leads }
-            return updated.map { row ->
-                row.copy(sharePct = if (totalVol > 0.0) row.leads / totalVol else null)
-            }
+            return withCrmShares(updated)
         }
 
         // Legacy server with no `sources` array at all: derive from campaign rows honestly
@@ -733,10 +742,7 @@ class QlarityLiveApi(private val baseUrl: String = QLARITY_BASE_URL) {
                 metaLeads = if (isWa) metaWaLeads else null
             )
         }
-        val totalVol = rows.sumOf { it.leads }
-        return rows.map { row ->
-            row.copy(sharePct = if (totalVol > 0.0) row.leads / totalVol else null)
-        }
+        return withCrmShares(rows)
     }
 
     private fun reconcileSourcesByBrand(

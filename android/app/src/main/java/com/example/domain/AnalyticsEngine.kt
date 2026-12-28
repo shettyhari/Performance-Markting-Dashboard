@@ -465,9 +465,8 @@ object AnalyticsEngine {
     ): List<SourceBreakdownRow> {
         val order = listOf("leadform" to "Lead form", "landing" to "Landing page", "whatsapp" to "WhatsApp", "other" to "Other")
         val grouped = leads.groupBy { classifySourceBucket(it.leadSource, it.campaign) }
-        val totalVol = order.sumOf { (key, _) ->
-            if (key == "whatsapp") metaWaLeads else (grouped[key]?.size ?: 0).toDouble()
-        }
+        // Shares are of CRM leads only; Meta's WhatsApp count is a separate figure (N/A share when the CRM has no WhatsApp lead)
+        val totalCrm = leads.size
         return order
             .filter { (key, _) -> key != "other" || !grouped[key].isNullOrEmpty() }
             .map { (key, label) ->
@@ -488,7 +487,7 @@ object AnalyticsEngine {
                     ql = ql,
                     junk = junk,
                     won = won,
-                    sharePct = if (totalVol > 0) (vol / totalVol) * 100.0 else null,
+                    sharePct = if (totalCrm > 0 && !(isWa && crm == 0 && metaWaLeads > 0.0)) (crm.toDouble() / totalCrm) * 100.0 else null,
                     qlRatePct = if (crm > 0) (ql.toDouble() / crm) * 100.0 else null,
                     junkRatePct = if (crm > 0) (junk.toDouble() / crm) * 100.0 else null,
                     rawSources = list.map { it.leadSource.trim() }.filter { it.isNotBlank() }.distinct().take(5),
