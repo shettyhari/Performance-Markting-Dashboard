@@ -367,7 +367,7 @@ ul{margin:0;padding:0;list-style:none}
 .foot-brand img{height:34px;width:auto}
 .foot-brand .tl{color:#fff;font-weight:700;margin-top:18px;font-size:16px}
 .foot-brand p{margin-top:8px;max-width:320px}
-.site-foot h4{color:#fff;font-size:14px;font-weight:700;margin-bottom:14px}
+.site-foot .foot-h{color:#fff;font-size:14px;font-weight:700;margin-bottom:14px}
 .site-foot li{margin-top:9px}
 .site-foot a{color:#A9B6CC}
 .site-foot a:hover{color:#fff}
@@ -424,6 +424,7 @@ ul{margin:0;padding:0;list-style:none}
 .legal p{margin:0 0 12px}
 .legal ul{margin:0 0 14px;padding-left:22px;list-style:disc}
 .legal li{margin:6px 0}
+.legal ol{margin:0 0 14px;padding-left:22px;list-style:decimal}
 .legal b{color:var(--navy);font-weight:600}
 .legal .lg-toc{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:4px 18px;margin:20px 0 8px;padding:18px 20px;border:1px solid var(--line);border-radius:14px;background:var(--bg);font-size:14.5px}
 .legal .lg-toc a{color:var(--text);padding:3px 0}

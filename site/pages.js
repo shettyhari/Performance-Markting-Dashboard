@@ -9,6 +9,41 @@ const demoBtn = (label, cta, cls) => '<a class="btn btn-ghost' + (cls ? " " + cl
 const ticks = (list, cls) => '<ul class="ticks' + (cls ? " " + cls : "") + '">' + list.map((x) => "<li>" + x + "</li>").join("") + "</ul>";
 const secHead = (eyebrow, title, text, opts) => '<div class="sec-head' + (opts && opts.left ? " left" : "") + ' reveal">' + (eyebrow ? '<span class="eyebrow' + (opts && opts.purple ? " purple" : "") + '">' + eyebrow + "</span>" : "") + "<h2>" + title + "</h2>" + (text ? "<p>" + text + "</p>" : "") + "</div>";
 const pageHero = (eyebrow, title, text, extra) => '<section class="page-hero"><div class="wrap"><span class="eyebrow">' + eyebrow + "</span><h1>" + title + "</h1>" + (text ? '<p class="lead">' + text + "</p>" : "") + (extra || "") + "</div></section>";
+/* questions and answers: shown on the page and, word for word, in its FAQPage data (answers are plain text) */
+const qa = (list) => '<div class="faq">' + list.map((f) => "<details><summary>" + esc(f[0]) + '</summary><div class="a"><p>' + esc(f[1]) + "</p></div></details>").join("") + "</div>";
+const qaSection = (eyebrow, title, list, alt) => '<section class="sec' + (alt ? " sec-alt" : "") + '" id="questions"><div class="wrap-narrow">' + secHead(eyebrow, title) + qa(list) +
+  '<p class="center muted" style="margin-top:32px">More answers in the <a href="/faq">FAQ</a> and the <a href="/glossary">glossary</a>.</p></div></section>';
+const PAGE_QA = {
+  home: [
+    ["What does Qlarity do?", "Qlarity connects Meta Ads and Google Ads with the leads in your CRM. For each brand and campaign it shows ad spend, leads, qualified leads, sales, cost per qualified lead and estimated ROAS in one dashboard."],
+    ["What is the difference between CPL and CPQL?", "CPL is ad spend divided by all leads. CPQL is ad spend divided by qualified leads only. For example, ₹50,000 of spend that brings 200 leads has a CPL of ₹250; if 40 of them qualify, the CPQL is ₹1,250."],
+    ["Can I see which Meta or Google campaign produced a sale?", "Yes, when the lead in your CRM carries its campaign name. Qlarity matches CRM leads to campaigns, and counts a sale when a lead reaches a status you have marked as a sale."],
+    ["Does Qlarity replace my CRM?", "No. Your team keeps working in its CRM. Qlarity reads leads, statuses and call times from it and compares them with ad spend."],
+    ["How do I start with Qlarity?", "Create an account, set up a workspace, then connect your ad accounts and CRM or upload a report. The first workspace has a 14-day free trial and needs no card."],
+  ],
+  platform: [
+    ["What is a marketing business intelligence platform?", "It is software that combines advertising, CRM and sales data so that a business can measure results across all of them, rather than reading a separate report in each tool. Qlarity does this for companies that advertise to generate leads."],
+    ["What data does Qlarity bring together?", "Ad spend and results from Meta Ads and Google Ads, leads with their statuses and call times from your CRM, and visits from an optional website tracking script."],
+    ["What happens when data is missing?", "Qlarity shows N/A, never 0 or a guess. Revenue and ROAS use the deal value you set for each brand and are labelled as estimates."],
+  ],
+  features: [
+    ["Which marketing metrics does Qlarity track?", "Spend, impressions, clicks, CTR, CPC, CPM, leads, CPL, qualified leads, CPQL, sales, cost per sale, estimated revenue, ROAS, speed to lead and lead leaks."],
+    ["Which attribution models does Qlarity support?", "Five: first click, last click, linear, position-based (40/20/40) and time decay with a 7-day half-life."],
+    ["Can Qlarity find leads that never reached the CRM?", "Yes. It flags paid leads that are missing from the CRM, WhatsApp leads with no campaign attached, and ad accounts that spend but aren't synced."],
+    ["Can I export reports or receive alerts?", "Yes. Reports export to Excel, and alerts with daily and weekly reports can be sent to Telegram."],
+  ],
+  solutions: [
+    ["How can an agency report on several clients?", "Keep one workspace per client. Each has its own data, currency, team and settings, and you switch between them with one login. The Agency plan includes up to 15 client workspaces."],
+    ["What should a performance marketer check first?", "Compare CPL with CPQL for each campaign. A campaign with a low CPL and a high CPQL is bringing cheap leads that rarely qualify."],
+    ["What can a CEO see without opening Ads Manager?", "Total ad spend, leads, qualified leads, sales, cost per sale and estimated revenue for each brand, along with trends over time."],
+  ],
+  integrations: [
+    ["Does Qlarity integrate with TeleCRM?", "Yes, directly. Leads, statuses and call times sync on the schedule you choose, and several TeleCRM workspaces can feed one Qlarity workspace."],
+    ["Can I connect a CRM that isn't listed?", "Yes. Any CRM that can send JSON to a webhook, or export CSV or Excel files, works with Qlarity. LeadSquared and Salesforce connect this way today."],
+    ["What access does Qlarity need to Meta Ads?", "A Meta System User token with the ads_read permission. You can also upload Ads Manager reports without connecting an account."],
+    ["Can an AI assistant read my Qlarity data?", "Yes. An assistant that supports MCP can connect to your workspace with an API key and answer questions about its data."],
+  ],
+};
 const card = (ic, tone, title, text, more) => '<article class="card reveal">' + iconBox(ic, tone) + "<h3>" + title + "</h3><p>" + text + "</p>" + (more || "") + "</article>";
 
 /* integrations: one list, used by the home page and /integrations */
@@ -123,6 +158,7 @@ function home() {
     '<div class="grid g2"><div class="reveal">' + M.marketing(true) + '</div><div class="reveal">' + M.leads(true) + "</div></div>" +
     '<div class="center" style="margin-top:36px">' + trialBtn("Experience Qlarity", "home_experience") + "</div></div></section>",
 
+    qaSection("Questions", "What People Ask About Qlarity.", PAGE_QA.home, true),
     ctaBand("Make Every Business Decision Count.", "Stop switching between disconnected reports. Start understanding your data with unified analytics and AI-powered intelligence.", { alt: true }),
   ].join("\n");
 }
@@ -151,6 +187,7 @@ function platform() {
     card("users", "purple", "Built for teams", "Invite colleagues as viewers, editors or admins. Personal view settings stay with each login.") +
     card("clock", "", "Your working hours", "Speed-to-lead is measured in your working hours, in your time zone, with holidays skipped.") +
     "</div></div></section>",
+    qaSection("Questions", "About the Platform.", PAGE_QA.platform, false),
     ctaBand("See Your Business Beyond the Numbers.", "Bring your data together and discover a clearer way to manage performance.", { alt: true }),
   ].join("\n");
 }
@@ -179,6 +216,7 @@ function features() {
     row("multi-brand", true, "Multi-Brand Analytics", "Manage Multiple Brands Without Multiple Reports.", "Bring different brands and business units into a unified reporting environment. Compare performance, track budgets and understand which areas are contributing to business growth.",
       ["Brand rules map campaigns to brands.", "Totals are the sum of your brands.", "Unmapped spend shown separately.", "Brand-wise targets and reports.", "One workspace per client for agencies.", "Switch workspaces in one click."], M.brands()),
     "</div></section>",
+    qaSection("Questions", "About the Features.", PAGE_QA.features, false),
     ctaBand("Everything You Need to Make Data-Driven Decisions.", "Start understanding your business with Qlarity.", { alt: true }),
   ].join("\n");
 }
@@ -222,6 +260,7 @@ function solutions() {
       '<div class="sub-h">Key benefits</div><p class="muted" style="margin-top:10px">' + p.benefits.map((b) => b.replace(/\.$/, "")).join(" · ") + "</p>" +
       '<div class="hero-cta" style="justify-content:flex-start;margin-top:24px"><a class="btn btn-dark" href="/contact?topic=' + encodeURIComponent(p.topic) + '" data-cta="sol_' + p.id + '">' + p.cta + "</a>" + trialBtn("Start Free Trial", "sol_trial_" + p.id, "btn-ghost") + "</div>" +
       '</div><div class="reveal">' + p.visual + "</div></div>").join("") + "</div></section>",
+    qaSection("Questions", "Answers for Each Role.", PAGE_QA.solutions, false),
     ctaBand("Whatever Your Role, Make Better Decisions with Data.", "Discover what Qlarity can do for your business.", { alt: true }),
   ].join("\n").replace(/class="btn btn-primary btn-ghost"/g, 'class="btn btn-ghost"');
 }
@@ -243,6 +282,7 @@ function integrations() {
     '<section class="sec sec-alt"><div class="wrap"><div class="split"><div class="reveal"><span class="eyebrow">Why connect</span><h2>Your Data Works Better Together.</h2><p class="lead">When ads, leads and sales sit in one place, every number tells the same story.</p>' +
     ticks(["Centralized data visibility.", "Reduced manual reporting.", "Cross-platform performance analysis.", "Connected marketing and sales data.", "Consistent reporting workflows."]) +
     '</div><div class="reveal">' + M.leads() + "</div></div></div></section>",
+    qaSection("Questions", "About Connecting Your Data.", PAGE_QA.integrations, false),
     ctaBand("Your Data Works Better Together.", "Connect your platforms and bring clarity to your business performance.", { primary: "Explore Qlarity" }),
   ].join("\n");
 }
@@ -437,4 +477,4 @@ function glossary() {
 const glossaryLd = (url) => ({ "@context": "https://schema.org", "@type": "DefinedTermSet", "@id": url + "#terms", name: "Marketing analytics glossary", url,
   hasDefinedTerm: GLOSSARY.map((g) => ({ "@type": "DefinedTerm", "@id": url + "#" + g[0], name: g[1], description: g[2] + (g[3] ? " " + g[3] + "." : ""), url: url + "#" + g[0], inDefinedTermSet: url + "#terms" })) });
 
-module.exports = { glossary, glossaryLd, GLOSSARY, pricingPlans, home, platform, features, solutions, integrations, pricing, about, contact, resources, faqPage, FAQ, faqLd, blogIndex, INTEGRATIONS };
+module.exports = { PAGE_QA, glossary, glossaryLd, GLOSSARY, pricingPlans, home, platform, features, solutions, integrations, pricing, about, contact, resources, faqPage, FAQ, faqLd, blogIndex, INTEGRATIONS };
