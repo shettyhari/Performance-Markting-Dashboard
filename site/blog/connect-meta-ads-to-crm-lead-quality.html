@@ -1,0 +1,49 @@
+<p class="lg-eyebrow">Guide</p>
+<h1>How to Connect Meta Ads to Your CRM and Measure Lead Quality</h1>
+<p class="lg-date">By Qlarity · Published 28 Dec 2026</p>
+<p class="lg-lead">To measure lead quality from Meta Ads, bring ad spend by campaign and lead statuses from your CRM into one place, decide which statuses count as qualified, then divide spend by qualified leads. The result is cost per qualified lead (CPQL). Meta Ads Manager can't show it on its own, because it doesn't know what happened to a lead after the form.</p>
+
+<h2>What do you need before you start?</h2>
+<ul>
+<li><b>Meta ad spend by campaign and day</b>, from the Marketing API or an Ads Manager export.</li>
+<li><b>Leads from your CRM</b> with a created date, a current status and the campaign name they came from.</li>
+<li><b>A list of statuses that mean "qualified"</b>, agreed between marketing and sales.</li>
+<li><b>Campaign names that match.</b> If the CRM doesn't store the campaign name, a lead can't be credited to the spend that produced it.</li>
+</ul>
+
+<h2>How do you connect Meta Ads to a CRM in Qlarity?</h2>
+<ol>
+<li><b>Create a workspace.</b> Set its name, currency, time zone, CRM and brands.</li>
+<li><b>Add a Meta System User token</b> with the <code>ads_read</code> permission, then tick the ad accounts to sync. You can also upload Ads Manager reports instead.</li>
+<li><b>Connect the CRM.</b> TeleCRM, HubSpot and Zoho CRM sync directly. Any other CRM can send leads to the Qlarity webhook, or you can upload a CSV or Excel export.</li>
+<li><b>Choose your qualified statuses</b>, and tick the ones that count as a sale.</li>
+<li><b>Map campaigns to brands</b> if you run more than one. Spend that matches no brand is shown separately as unmapped.</li>
+<li><b>Read CPL and CPQL side by side</b> for each campaign.</li>
+</ol>
+
+<h2>What does lead quality change about a decision?</h2>
+<p>This example is illustrative. Both campaigns spend ₹1,00,000.</p>
+<table class="lg-tbl"><thead><tr><th scope="col">Metric</th><th scope="col">Campaign A</th><th scope="col">Campaign B</th></tr></thead><tbody>
+<tr><td>Spend</td><td>₹1,00,000</td><td>₹1,00,000</td></tr>
+<tr><td>Leads</td><td>400</td><td>200</td></tr>
+<tr><td>Cost per lead (CPL)</td><td>₹250</td><td>₹500</td></tr>
+<tr><td>Qualified leads</td><td>40</td><td>80</td></tr>
+<tr><td>Cost per qualified lead (CPQL)</td><td>₹2,500</td><td>₹1,250</td></tr>
+</tbody></table>
+<p>On CPL, Campaign A looks twice as good. On CPQL, Campaign B gets a qualified lead for half the cost.</p>
+
+<h2>Why don't Meta leads and CRM leads match?</h2>
+<ul>
+<li><b>Lead leaks:</b> a lead was submitted on Meta but never reached the CRM.</li>
+<li><b>Repeat leads:</b> the same person enquired twice. Qlarity matches them by phone number or email within a brand and counts them once.</li>
+<li><b>Different days:</b> the ad account and the CRM may use different time zones.</li>
+<li><b>Missing campaign names:</b> for example, WhatsApp leads that arrive with no campaign attached.</li>
+</ul>
+<p>Look for these before you compare campaigns. A leak makes a good campaign look bad.</p>
+
+<h2>What should you read next?</h2>
+<ul>
+<li><a href="/blog/speed-to-lead-tat">Speed to lead: how to measure it in working hours</a></li>
+<li><a href="/glossary#cpql">CPQL and other metrics, defined</a></li>
+<li><a href="/integrations">Every Qlarity integration and its status</a></li>
+</ul>

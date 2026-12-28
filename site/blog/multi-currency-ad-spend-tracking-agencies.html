@@ -19,7 +19,7 @@
       </h1>
 
       <p class="mt-4 text-base sm:text-lg text-gray-700 leading-relaxed">
-        Why Indian agencies managing international accounts lose countless billable hours on forex spread calculations and manual spreadsheet updates—and how automated multi-currency workspaces solve it.
+        Why Indian agencies managing international accounts lose time to exchange-rate calculations and manual spreadsheets, and how one workspace per client currency helps.
       </p>
 
       <div class="mt-6 pt-6 border-t border-icesilver-card/80 flex items-center justify-between">
@@ -48,7 +48,7 @@
       <ul class="space-y-2 text-sm text-gray-700">
         <li class="flex items-start gap-2">
           <span class="text-emerald-700 font-bold">&#10003;</span>
-          <span><strong>The Indian Agency Edge:</strong> Over 60% of top Indian performance marketing agencies now manage ad budgets for US ($), UK (£), Europe (&euro;), and UAE (AED) clients.</span>
+          <span><strong>The Indian Agency Edge:</strong> Many Indian performance marketing agencies manage ad budgets for US ($), UK (£), Europe (&euro;), and UAE (AED) clients.</span>
         </li>
         <li class="flex items-start gap-2">
           <span class="text-emerald-700 font-bold">&#10003;</span>
@@ -56,11 +56,11 @@
         </li>
         <li class="flex items-start gap-2">
           <span class="text-emerald-700 font-bold">&#10003;</span>
-          <span><strong>Workspace Isolation:</strong> An effective agency dashboard must display native ad account currency to the client while consolidating all accounts into INR for agency-level profit and loss reporting.</span>
+          <span><strong>Workspace Isolation:</strong> Give each client a workspace in its own ad account currency, and convert to INR separately for agency-level profit and loss reporting.</span>
         </li>
         <li class="flex items-start gap-2">
           <span class="text-emerald-700 font-bold">&#10003;</span>
-          <span><strong>Pricing Alignment:</strong> Western attribution platforms charge high USD seat licenses ($300&ndash;$800/mo) per account. Qlarity provides flat INR pricing with unlimited multi-currency workspace support.</span>
+          <span><strong>Pricing Alignment:</strong> Software billed in USD adds currency risk to your own costs. Qlarity plans are priced in INR, and the Agency plan includes up to 15 client workspaces.</span>
         </li>
       </ul>
     </div>
@@ -97,21 +97,21 @@
         <div>
           <h3 class="font-bold text-lg text-aubergine">Trap #1: Dynamic Forex Spread Misattribution</h3>
           <p class="text-sm text-gray-700 mt-1 leading-relaxed">
-            When calculating ROAS across currencies on Google Sheets or Looker Studio, teams often use a hard-coded exchange rate (e.g., $1 = ₹84). When actual daily exchange rates fluctuate, reported revenue and ad spend drift by 3% to 6%, creating discrepancies that erode client trust during quarterly business reviews.
+            When calculating ROAS across currencies on Google Sheets or Looker Studio, teams often use a hard-coded exchange rate (e.g., $1 = ₹84). When actual daily exchange rates fluctuate, reported revenue and ad spend drift away from the true figures, creating discrepancies that erode client trust during quarterly business reviews.
           </p>
         </div>
 
         <div>
           <h3 class="font-bold text-lg text-aubergine">Trap #2: Ad Network Billing Threshold Jitter</h3>
           <p class="text-sm text-gray-700 mt-1 leading-relaxed">
-            Meta Ads and Google Ads charge corporate credit cards when spending hits arbitrary billing thresholds (e.g., every $500 or $1,000) rather than at month-end. If an agency attempts to reconcile monthly ad spend from bank statements rather than API click-spend, cross-currency reconciliation is thrown off by thousands of dollars.
+            Meta Ads and Google Ads charge corporate credit cards when spending hits arbitrary billing thresholds (e.g., every $500 or $1,000) rather than at month-end. If an agency attempts to reconcile monthly ad spend from bank statements rather than API click-spend, the totals will not match the spend in the ad account.
           </p>
         </div>
 
         <div>
           <h3 class="font-bold text-lg text-aubergine">Trap #3: Multi-Currency Blended CPQL Fallacy</h3>
           <p class="text-sm text-gray-700 mt-1 leading-relaxed">
-            Attempting to calculate a single blended agency-wide Cost Per Qualified Lead across disparate regions without currency normalization produces meaningless numbers. A $40 CPQL in Texas represents a phenomenal B2B campaign, whereas a ₹3,300 CPQL in Delhi might represent an overpriced real estate funnel.
+            Attempting to calculate a single blended agency-wide Cost Per Qualified Lead across disparate regions without currency normalization produces meaningless numbers. A CPQL that is excellent in one market can be expensive in another, even when the converted amounts look the same.
           </p>
         </div>
       </div>
@@ -123,17 +123,17 @@
         3. How to Structure Multi-Currency Workspaces
       </h2>
       <p class="text-base text-gray-700 mb-4 leading-relaxed">
-        The best practice architecture adopted by elite performance agencies utilizes <strong>Dual-Layer Currency Normalization</strong>:
+        A practical approach is to keep <strong>two layers</strong> apart:
       </p>
 
       <div class="bg-icesilver-canvas p-6 rounded-2xl border border-icesilver-card my-6">
         <h4 class="font-bold text-aubergine text-sm mb-3">The Dual-Layer Architecture:</h4>
         <div class="space-y-3 text-xs sm:text-sm text-gray-700">
           <div class="p-3 bg-white rounded-xl border border-icesilver-card">
-            <strong>Layer 1: Native Client View</strong> &mdash; Each client workspace automatically inherits the currency of its connected Meta/Google ad accounts (e.g. Workspace A displays entirely in USD $, Workspace B in GBP £, Workspace C in INR ₹).
+            <strong>Layer 1: Native Client View</strong> &mdash; Set each client workspace to the currency of its Meta and Google ad accounts (e.g. Workspace A displays entirely in USD $, Workspace B in GBP £, Workspace C in INR ₹).
           </div>
           <div class="p-3 bg-white rounded-xl border border-icesilver-card">
-            <strong>Layer 2: Consolidated Agency View</strong> &mdash; Agency directors can toggle a master switch to convert total client ad spend under management into INR (₹) using live RBI/forex rates for internal capacity planning and margin analysis.
+            <strong>Layer 2: Consolidated Agency View</strong> &mdash; Export each client's totals and convert them to INR (₹) in your finance sheet, using one documented rate and date for the period. Qlarity does not convert currencies.
           </div>
         </div>
       </div>
@@ -145,28 +145,24 @@
         4. Reconciling International Ad Spend in Qlarity
       </h2>
       <p class="text-base text-gray-700 mb-4 leading-relaxed">
-        Qlarity was architected from day one to eliminate multi-currency friction for Indian marketing agencies:
+        Qlarity keeps each client's numbers in one currency, inside that client's own workspace:
       </p>
       <ul class="list-disc pl-6 space-y-2 text-sm text-gray-700 mb-6">
-        <li><strong>Automatic Currency Detection:</strong> Connect your client&rsquo;s Meta Ad Account or Google Ads Manager, and Qlarity instantly reads the account-level ISO currency code.</li>
-        <li><strong>Zero Forex Conversion Loss:</strong> All platform metrics (CPC, CPM, CPQL, ROAS) are calculated in the account&rsquo;s native currency without loss of precision.</li>
-        <li><strong>White-Label Multi-Currency Client Portals:</strong> Give your overseas clients login access with their brand logo, where they see their metrics in USD or GBP, completely white-labeled.</li>
-        <li><strong>Flat INR Subscription:</strong> Unlike US software vendors that charge $500+/month with 3.5% foreign transaction fees on your credit card, Qlarity offers predictable INR billing with GST invoicing.</li>
+        <li><strong>One Currency per Workspace:</strong> Choose the currency when you create the workspace, and connect only ad accounts that use it. Amounts are added as they are, without conversion.</li>
+        <li><strong>No Exchange-Rate Drift:</strong> CPC, CPM, CPQL and ROAS are calculated from the amounts the ad platform reports, so exchange rates never change them.</li>
+        <li><strong>Client Access:</strong> Invite a client as a viewer of their own workspace, which can show their name and logo. They cannot see your other clients.</li>
+        <li><strong>INR Pricing:</strong> Plans are priced in INR, excluding GST.</li>
       </ul>
 
       <!-- Interactive Banner -->
       <div class="bg-aubergine text-white p-8 rounded-3xl my-8 text-center shadow-lg">
         <h3 class="font-serif text-2xl font-bold mb-2">Manage Multi-Currency Accounts Seamlessly</h3>
         <p class="text-xs sm:text-sm text-white/80 max-w-lg mx-auto mb-6">
-          See how Qlarity helps Indian agencies track over ₹25 Crore in domestic and international client ad spend without spreadsheet headaches.
+          See how to keep each client's ad spend, leads and CPQL in a separate workspace.
         </p>
-        <button
-          type="button"
-          data-open-demo
-          class="bg-marigold hover:bg-marigold-hover text-aubergine font-bold text-xs sm:text-sm px-6 py-3 rounded-full transition cursor-pointer"
-        >
+        <a href="/contact?topic=demo" data-cta="blog_demo" class="bg-marigold hover:bg-marigold-hover text-aubergine font-bold text-xs sm:text-sm px-6 py-3 rounded-full transition cursor-pointer">
           Schedule an Agency Walkthrough &rarr;
-        </button>
+        </a>
       </div>
     </section>
 

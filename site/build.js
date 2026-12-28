@@ -4,12 +4,25 @@
 "use strict";
 const fs = require("fs");
 const path = require("path");
+const crypto = require("crypto");
 const L = require("./layout");
 const P = require("./pages");
 
 const ROOT = path.join(__dirname, "..");
 const write = (file, html) => { fs.writeFileSync(path.join(ROOT, file), html); return file; };
 const out = [];
+
+/* "last modified" dates that are true: site/dates.json keeps a hash of each page's own content and the day it last changed,
+   so a rebuild without edits doesn't claim every page is new (search engines stop trusting a sitemap that does). */
+const DATES_FILE = path.join(__dirname, "dates.json");
+const TODAY = process.env.BUILD_DATE || new Date().toISOString().slice(0, 10);
+const DATES = fs.existsSync(DATES_FILE) ? JSON.parse(fs.readFileSync(DATES_FILE, "utf8")) : {};
+const seen = {};
+function modified(url, title, description, body) {
+  const hash = crypto.createHash("sha256").update([title, description, body].join("\n")).digest("hex").slice(0, 16), old = DATES[url];
+  seen[url] = old && old.hash === hash ? old : { hash, date: TODAY };
+  return seen[url].date;
+}
 
 /* articles (bodies kept from the original posts, Tailwind-styled; shown inside the new shell) */
 const BLOG = path.join(__dirname, "blog");
@@ -21,24 +34,30 @@ const posts = fs.readdirSync(BLOG).filter((f) => f.endsWith(".json")).map((f) =>
 
 const crumb = (name, url) => [{ "@type": "ListItem", position: 2, name, item: L.ORIGIN + url }];
 
+const qaLd = (k) => P.faqLd(P.PAGE_QA[k]);
+/* the product, described once: same @id on the home and pricing pages. No rating or review data: add it only from real reviews. */
+const APP = { "@context": "https://schema.org", "@type": "SoftwareApplication", "@id": L.ORIGIN + "/#app", name: "Qlarity", applicationCategory: "BusinessApplication", operatingSystem: "Web", url: L.ORIGIN + "/",
+  description: "Marketing, sales and business analytics platform that connects Meta Ads and Google Ads with CRM leads to show qualified leads, sales and what each one cost.", publisher: { "@id": L.ORIGIN + "/#org" },
+  featureList: ["Meta Ads and Google Ads reporting", "CRM lead matching", "Cost per qualified lead (CPQL)", "Multi-touch attribution", "Speed to lead (TAT)", "Lead leak detection", "AI questions and answers", "Multi-brand and multi-client reporting"],
+  offers: P.pricingPlans().filter((p) => !p.word).map((p) => ({ "@type": "Offer", name: p.name + " plan (monthly, excl. GST)", price: p.m.replace(/[^0-9]/g, ""), priceCurrency: "INR", url: L.ORIGIN + "/pricing", category: "subscription" })) };
+
 const PAGES = [
   { file: "index.html", path: "/", title: "Marketing Analytics & Business Intelligence Platform | Qlarity",
     description: "Unify marketing, advertising, CRM and sales data with Qlarity. Analyse campaign performance, track ROI, uncover insights and make smarter business decisions.",
     body: P.home(), priority: "1.0",
-    ld: [{ "@context": "https://schema.org", "@type": "SoftwareApplication", name: "Qlarity", applicationCategory: "BusinessApplication", operatingSystem: "Web",
-      description: "Marketing, sales and business analytics platform powered by AI.", url: L.ORIGIN + "/", publisher: { "@id": L.ORIGIN + "/#org" } }] },
+    ld: [APP, qaLd("home")] },
   { file: "platform.html", path: "/platform", name: "Platform", title: "Business Intelligence Platform for Marketing | Qlarity",
-    description: "One platform for business intelligence: connect ad, CRM and sales data, centralise reporting, monitor KPIs and analyse performance with AI-assisted insights.", body: P.platform() },
+    description: "One platform for business intelligence: connect ad, CRM and sales data, centralise reporting, monitor KPIs and analyse performance with AI-assisted insights.", body: P.platform(), ld: [qaLd("platform")] },
   { file: "features.html", path: "/features", name: "Features", title: "Marketing, Lead & AI Analytics Features | Qlarity",
-    description: "Campaign analytics, lead and sales analytics, revenue and ROAS, AI-powered reporting, custom dashboards and multi-brand analytics in one marketing analytics software.", body: P.features() },
+    description: "Campaign, lead, sales and ROAS analytics, AI-powered reporting, custom dashboards and multi-brand views in one marketing analytics software.", body: P.features(), ld: [qaLd("features")] },
   { file: "solutions.html", path: "/solutions", name: "Solutions", title: "Analytics Solutions for CEOs, Marketers & Agencies | Qlarity",
-    description: "Business analytics dashboards for CEOs, marketing heads, performance marketers, digital agencies and data analysts — each role sees the numbers it needs.", body: P.solutions() },
+    description: "Business analytics dashboards for CEOs, marketing heads, performance marketers, digital agencies and data analysts — each role sees the numbers it needs.", body: P.solutions(), ld: [qaLd("solutions")] },
   { file: "integrations.html", path: "/integrations", name: "Integrations", title: "Integrations: Meta Ads, Google Ads & CRMs | Qlarity",
-    description: "Connect Meta Ads, Google Ads, TeleCRM, HubSpot, Zoho CRM, webhooks and file uploads to see marketing and sales performance in one connected view.", body: P.integrations() },
+    description: "Connect Meta Ads, Google Ads, TeleCRM, HubSpot, Zoho CRM, webhooks and file uploads to see marketing and sales performance in one connected view.", body: P.integrations(), ld: [qaLd("integrations")] },
   { file: "about.html", path: "/about", name: "About", title: "About Qlarity: Bringing Clarity to Business Data",
-    description: "Qlarity helps businesses connect information, understand performance and make better decisions through intelligent, AI-powered analytics.", body: P.about() },
+    description: "Qlarity helps businesses connect information, understand performance and make better decisions through intelligent, AI-powered analytics.", body: P.about(), pageType: "AboutPage" },
   { file: "contact.html", path: "/contact", name: "Contact", title: "Contact Qlarity or Book a Demo",
-    description: "Book a demo or ask a question. See how Qlarity connects your marketing, sales and business data and simplifies reporting.", body: P.contact(), priority: "0.7" },
+    description: "Book a demo or ask a question. See how Qlarity connects your marketing, sales and business data and simplifies reporting.", body: P.contact(), pageType: "ContactPage", priority: "0.7" },
   { file: "resources.html", path: "/resources", name: "Resources", title: "Resources: Marketing Analytics Guides & Help | Qlarity",
     description: "Guides on CPQL, attribution and lead quality, plus FAQs, integrations and data protection — resources to get more from your marketing and sales data.", body: P.resources(posts), priority: "0.7" },
   { file: "glossary.html", path: "/glossary", name: "Glossary", title: "Marketing Analytics Glossary: CPL, CPQL, ROAS | Qlarity",
@@ -49,42 +68,42 @@ const PAGES = [
     body: P.faqPage(), priority: "0.7", ld: [P.faqLd([].concat.apply([], P.FAQ.map((g) => g[1])))] },
   { file: "blog.html", path: "/blog", name: "Blog", title: "Marketing Analytics & CPQL Guides | Qlarity Blog",
     description: "Practical guides on marketing analytics, cost per qualified lead, attribution and lead quality for marketers, agencies and growth teams.",
-    body: P.blogIndex(posts.map((p) => Object.assign({}, p, { date: p.dateLabel }))), priority: "0.8" },
+    body: P.blogIndex(posts.map((p) => Object.assign({}, p, { date: p.dateLabel }))), priority: "0.8", pageType: "CollectionPage",
+    ld: [{ "@context": "https://schema.org", "@type": "ItemList", "@id": L.ORIGIN + "/blog#articles", itemListElement: posts.map((p, i) => ({ "@type": "ListItem", position: i + 1, name: p.title, url: L.ORIGIN + "/blog/" + p.slug })) }] },
 ];
 const pr = P.pricing();
 PAGES.splice(5, 0, { file: "pricing.html", path: "/pricing", name: "Pricing", title: "Pricing: Analytics Plans for Businesses & Agencies | Qlarity",
   description: "Qlarity plans for small businesses, growing marketing teams, multi-brand businesses and agencies. Start with a free trial; monthly and yearly billing in INR.",
-  body: pr.body, ld: [P.faqLd(pr.faq), { "@context": "https://schema.org", "@type": "SoftwareApplication", name: "Qlarity", applicationCategory: "BusinessApplication", operatingSystem: "Web", url: L.ORIGIN + "/pricing",
-    offers: [["Growth", "14999"], ["Agency", "34999"]].map((o) => ({ "@type": "Offer", name: o[0] + " plan (monthly, excl. GST)", price: o[1], priceCurrency: "INR", url: L.ORIGIN + "/pricing", category: "subscription" })) }] });
+  body: pr.body, ld: [P.faqLd(pr.faq), APP] });
 
 PAGES.forEach((p) => {
   p.crumbs = p.path === "/" ? null : crumb(p.name, p.path);
+  p.modified = modified(p.path, p.title, p.description, p.body);
   out.push(write(p.file, L.page(p)));
 });
 
-/* the posts' own Tailwind classes with their original palette and fonts; preflight off so the site styles stay in charge */
-const TW = '<script src="https://cdn.tailwindcss.com"></script>\n<script>tailwind.config={corePlugins:{preflight:false},theme:{extend:{colors:{' +
-  "linen:{DEFAULT:'#F1ECE3',canvas:'#F1ECE3',top:'#E8E1D5',card:'#DFD7C7',soft:'#F8F5F0'},navy:{DEFAULT:'#14213D',dark:'#0C1527',light:'#1F3158',soft:'#E8EBF2'}," +
-  "amber:{DEFAULT:'#FFB020',hover:'#E59A12',light:'#FFF4E0'},aubergine:{DEFAULT:'#14213D',dark:'#0C1527',light:'#1F3158'},marigold:{DEFAULT:'#FFB020',hover:'#E59A12',text:'#A8670A'}," +
-  "icesilver:{canvas:'#F1ECE3',top:'#E8E1D5',card:'#DFD7C7'}},fontFamily:{serif:['\"Playfair Display\"','Georgia','serif'],sans:['Inter','system-ui','sans-serif']}}}};</script>\n";
+/* the older posts' own Tailwind classes, compiled once (npm run build:blogcss); "plain" posts use site.css only */
+const TW = '<link rel="stylesheet" href="/blog.css">\n';
 fs.mkdirSync(path.join(ROOT, "blog"), { recursive: true });
 posts.forEach((p) => {
   const url = "/blog/" + p.slug;
+  const mod = p.modified = modified(url, p.title, p.description, p.body);
   out.push(write("blog/" + p.slug + ".html", L.page({
-    path: url, title: p.title.length > 50 ? p.title : p.title + " | Qlarity",   /* long article titles skip the suffix (search results cut at ~60) */ ogTitle: p.title, description: p.description, ogType: "article", extraHead: TW,
+    path: url, modified: mod, title: (p.seoTitle || p.title).length > 50 ? (p.seoTitle || p.title) : (p.seoTitle || p.title) + " | Qlarity",   /* seoTitle = shorter one for search results, which cut at ~60 */ ogTitle: p.title, description: p.description, ogType: "article", extraHead: p.plain ? "" : TW,
     crumbs: [{ "@type": "ListItem", position: 2, name: "Blog", item: L.ORIGIN + "/blog" }, { "@type": "ListItem", position: 3, name: p.title, item: L.ORIGIN + url }],
-    ld: [{ "@context": "https://schema.org", "@type": "Article", headline: p.title, description: p.description, datePublished: p.date || undefined, dateModified: p.date || undefined, image: L.ORIGIN + "/brand/qlarity-og.png",
-      author: /Harikrishna Shetty/.test(p.body) ? { "@type": "Person", name: "Harikrishna Shetty" } : { "@id": L.ORIGIN + "/#org" },
+    ld: [{ "@context": "https://schema.org", "@type": "Article", headline: p.title, description: p.description, datePublished: p.date || undefined, dateModified: mod, image: L.ORIGIN + "/brand/qlarity-og.png",
+      author: /Harikrishna Shetty/.test(p.body) ? { "@type": "Person", name: "Harikrishna Shetty", jobTitle: "Performance Attribution Lead", worksFor: { "@id": L.ORIGIN + "/#org" } } : { "@id": L.ORIGIN + "/#org" },
       mainEntityOfPage: L.ORIGIN + url, publisher: { "@id": L.ORIGIN + "/#org" } }],
-    body: '<article class="post">' + p.body + "</article>\n" + L.ctaBand("See What Your Ad Spend Really Delivers.", "Bring your ads, leads and sales together in one place.", { alt: true }),
+    body: '<article class="' + (p.plain ? "legal wrap-narrow" : "post") + '">' + p.body + "</article>\n" + L.ctaBand("See What Your Ad Spend Really Delivers.", "Bring your ads, leads and sales together in one place.", { alt: true }),
   })));
 });
 
 /* legal pages: their text lives in site/legal/*.html */
 ["privacy", "terms"].forEach((n) => {
   const meta = JSON.parse(fs.readFileSync(path.join(__dirname, "legal", n + ".json"), "utf8"));
-  out.push(write(n + ".html", L.page({ path: "/" + n, name: meta.title.replace(/ · Qlarity$/, ""), title: meta.title, description: meta.description,
-    body: '<article class="legal wrap-narrow">' + fs.readFileSync(path.join(__dirname, "legal", n + ".html"), "utf8") + "</article>" })));
+  const body = fs.readFileSync(path.join(__dirname, "legal", n + ".html"), "utf8");
+  out.push(write(n + ".html", L.page({ path: "/" + n, modified: modified("/" + n, meta.title, meta.description, body), name: meta.title.replace(/ · Qlarity$/, ""), title: meta.title, description: meta.description,
+    body: '<article class="legal wrap-narrow">' + body + "</article>" })));
 });
 
 /* llms.txt (llmstxt.org): a plain, factual summary for AI assistants and answer engines, from the same data as the pages */
@@ -122,6 +141,9 @@ const LLMS = [
   "## Definitions",
   P.GLOSSARY.map((g) => "- **" + g[1] + "**: " + g[2] + (g[3] ? " (" + g[3] + ")" : "")).join("\n"),
   "",
+  "## Questions and answers",
+  Object.keys(P.PAGE_QA).map((k) => P.PAGE_QA[k]).concat(P.FAQ.map((g) => g[1])).map((l) => l.map((f) => "### " + f[0] + "\n" + f[1]).join("\n\n")).join("\n\n"),
+  "",
   "## Optional",
   "- [Privacy policy](" + L.ORIGIN + "/privacy)",
   "- [Terms of service](" + L.ORIGIN + "/terms)",
@@ -138,10 +160,10 @@ out.push(write("404.html", L.page({ path: "/404", name: "Page not found", title:
       .map((x) => '<a class="res-card" href="' + x[0] + '"><h3>' + x[1] + "</h3><p>" + x[2] + '</p><span class="link-arrow">Open</span></a>').join("") + "</div></div></section>" })));
 
 /* sitemap: public pages + articles (legal pages kept) */
-const today = new Date().toISOString().slice(0, 10);
 const urls = PAGES.map((p) => [p.path, p.priority || (p.path === "/" ? "1.0" : "0.9")])
   .concat(posts.map((p) => ["/blog/" + p.slug, "0.8"]), [["/privacy", "0.3"], ["/terms", "0.3"]]);
 out.push(write("sitemap.xml", '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
-  urls.map((u) => "  <url><loc>" + L.ORIGIN + u[0] + "</loc><lastmod>" + today + "</lastmod><priority>" + u[1] + "</priority></url>").join("\n") + "\n</urlset>\n"));
+  urls.map((u) => "  <url><loc>" + L.ORIGIN + u[0] + "</loc><lastmod>" + seen[u[0]].date + "</lastmod><priority>" + u[1] + "</priority></url>").join("\n") + "\n</urlset>\n"));
 
+fs.writeFileSync(DATES_FILE, JSON.stringify(seen, null, 1) + "\n");
 console.log("Built " + out.length + " files:\n  " + out.join("\n  "));

@@ -10,7 +10,6 @@ const GTM = "GTM-TVJXDRJR";
 const VERIFY = { google: "", bing: "" };
 /* official profiles (LinkedIn, X, YouTube, Crunchbase…): listed as sameAs so search and AI engines connect them to Qlarity */
 const SAME_AS = [];
-const BUILT = new Date().toISOString().slice(0, 10);
 const SIGNUP = "/app?signup=1";
 const LOGIN = "/app";
 
@@ -78,7 +77,7 @@ function header(path) {
   const cur = (href) => (path === href || (href !== "/" && path.indexOf(href + "/") === 0) ? ' aria-current="page"' : "");
   return '<a class="skip" href="#main">Skip to content</a>\n' +
     '<header class="site-head"><div class="wrap head-in">' +
-    '<a class="logo" href="/" aria-label="Qlarity home"><img src="/brand/qlarity-logo.png" alt="Qlarity" width="906" height="326"></a>' +
+    '<a class="logo" href="/" aria-label="Qlarity home"><img src="/brand/qlarity-logo-web.webp" alt="Qlarity" width="906" height="326"></a>' +
     '<nav class="nav" aria-label="Main">' + NAV.map((n) => '<a href="' + n[0] + '"' + cur(n[0]) + ">" + n[1] + "</a>").join("") + "</nav>" +
     '<div class="head-cta"><a class="login" href="' + LOGIN + '">Login</a><a class="btn btn-primary btn-sm" href="' + SIGNUP + '" data-cta="header_trial">Start Free Trial</a></div>' +
     '<button class="menu-btn" id="menu-btn" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobile-nav">' + icon("menu") + "</button>" +
@@ -92,10 +91,10 @@ function header(path) {
 }
 
 function footer() {
-  const col = (title, links) => "<div><h4>" + title + "</h4><ul>" + links.map((l) => '<li><a href="' + l[0] + '">' + l[1] + "</a></li>").join("") + "</ul></div>";
+  const col = (title, links) => '<div><p class="foot-h">' + title + "</p><ul>" + links.map((l) => '<li><a href="' + l[0] + '">' + l[1] + "</a></li>").join("") + "</ul></div>";
   return '<footer class="site-foot"><div class="wrap">' +
     '<div class="foot-top">' +
-    '<div class="foot-brand"><a href="/" aria-label="Qlarity home"><img src="/brand/qlarity-logo-dark.png" alt="Qlarity" width="906" height="326" loading="lazy"></a>' +
+    '<div class="foot-brand"><a href="/" aria-label="Qlarity home"><img src="/brand/qlarity-logo-dark-web.webp" alt="Qlarity" width="906" height="326" loading="lazy"></a>' +
     '<div class="tl">Your Business. Your Data. Complete Clarity.</div><p>Unify marketing, sales and business data with intelligent analytics and AI-powered insights.</p></div>' +
     col("Platform", [["/platform", "Overview"], ["/features", "Features"], ["/integrations", "Integrations"], ["/pricing", "Pricing"]]) +
     col("Solutions", [["/solutions#ceos", "CEOs &amp; Business Owners"], ["/solutions#marketing-teams", "Marketing Teams"], ["/solutions#performance-marketers", "Performance Marketers"], ["/solutions#agencies", "Digital Agencies"], ["/solutions#analysts", "Business Analysts"]]) +
@@ -116,7 +115,9 @@ function head(p) {
     knowsAbout: ["Marketing analytics", "Business intelligence", "Cost per qualified lead (CPQL)", "Lead quality", "Marketing attribution", "Meta Ads", "Google Ads", "CRM analytics", "AI-powered reporting"],
     sameAs: SAME_AS.length ? SAME_AS : undefined,
   }, {
-    "@context": "https://schema.org", "@type": "WebPage", "@id": url + "#page", url, name: p.title, description: p.description, dateModified: BUILT, inLanguage: "en-IN", isPartOf: { "@type": "WebSite", "@id": ORIGIN + "/#site", url: ORIGIN + "/", name: "Qlarity" },
+    "@context": "https://schema.org", "@type": "WebSite", "@id": ORIGIN + "/#site", url: ORIGIN + "/", name: "Qlarity", inLanguage: "en-IN", publisher: { "@id": ORIGIN + "/#org" },
+  }, {
+    "@context": "https://schema.org", "@type": p.pageType || "WebPage", "@id": url + "#page", url, name: p.title, description: p.description, dateModified: p.modified, inLanguage: "en-IN", isPartOf: { "@id": ORIGIN + "/#site" }, about: p.path === "/" ? { "@id": ORIGIN + "/#app" } : undefined,
     breadcrumb: p.path === "/" ? undefined : { "@type": "BreadcrumbList", itemListElement: [{ "@type": "ListItem", position: 1, name: "Home", item: ORIGIN + "/" }].concat(p.crumbs || [{ "@type": "ListItem", position: 2, name: p.name || p.title, item: url }]) },
   }].concat(p.ld || []);
   return '<!DOCTYPE html>\n<html lang="en" class="no-js">\n<head>\n' +
@@ -138,7 +139,7 @@ function head(p) {
     '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=Playfair+Display:wght@700;800&amp;display=swap">\n' +
     '<link rel="stylesheet" href="/site.css">\n' +
     (p.extraHead || "") +
-    '<script type="application/ld+json">' + JSON.stringify(ld.length === 1 ? ld[0] : ld) + "</script>\n" +
+    '<script type="application/ld+json">' + JSON.stringify(ld).replace(/</g, "\\u003c") + "</script>\n" +
     "<!-- Google Tag Manager -->\n<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src='https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);})(window,document,'script','dataLayer','" + GTM + "');</script>\n<!-- End Google Tag Manager -->\n" +
     "</head>\n";
 }

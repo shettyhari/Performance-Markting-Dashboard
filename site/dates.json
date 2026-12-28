@@ -1,0 +1,82 @@
+{
+ "/": {
+  "hash": "8e671fb77a5622ad",
+  "date": "2026-12-28"
+ },
+ "/platform": {
+  "hash": "8253788d0599d46b",
+  "date": "2026-12-28"
+ },
+ "/features": {
+  "hash": "6229271f5bbe7189",
+  "date": "2026-12-28"
+ },
+ "/solutions": {
+  "hash": "1e8c97dfd1e1db33",
+  "date": "2026-12-28"
+ },
+ "/integrations": {
+  "hash": "d43b0c4cf5ad1abd",
+  "date": "2026-12-28"
+ },
+ "/pricing": {
+  "hash": "a97d637035470521",
+  "date": "2026-12-08"
+ },
+ "/about": {
+  "hash": "5a6b252d49500075",
+  "date": "2026-12-08"
+ },
+ "/contact": {
+  "hash": "2a455bbe5eec20ee",
+  "date": "2026-12-08"
+ },
+ "/resources": {
+  "hash": "2df672137a284d63",
+  "date": "2026-12-28"
+ },
+ "/glossary": {
+  "hash": "9b2ba8622e9c4123",
+  "date": "2026-12-08"
+ },
+ "/faq": {
+  "hash": "bc595207d38d3d2f",
+  "date": "2026-12-08"
+ },
+ "/blog": {
+  "hash": "df0dd4ad58f0589f",
+  "date": "2026-12-28"
+ },
+ "/blog/connect-meta-ads-to-crm-lead-quality": {
+  "hash": "1c8339e75c996c88",
+  "date": "2026-12-28"
+ },
+ "/blog/speed-to-lead-tat": {
+  "hash": "5fbc30025ec527d7",
+  "date": "2026-12-28"
+ },
+ "/blog/ai-lead-scoring-meta-google-ads": {
+  "hash": "6ebc57ad9600b84b",
+  "date": "2026-12-28"
+ },
+ "/blog/b2b-performance-marketing-attribution-guide": {
+  "hash": "45a160c78873f1aa",
+  "date": "2026-12-28"
+ },
+ "/blog/cost-per-qualified-lead-cpql-guide": {
+  "hash": "bdfff969ec3d0c82",
+  "date": "2026-12-28"
+ },
+ "/blog/multi-currency-ad-spend-tracking-agencies": {
+  "hash": "35a1095e5d103761",
+  "date": "2026-12-28"
+ },
+ "/privacy": {
+  "hash": "bfb77243cade9e95",
+  "date": "2026-12-08"
+ },
+ "/terms": {
+  "hash": "a3a43a1b6c6155f5",
+  "date": "2026-12-08"
+ }
+}
