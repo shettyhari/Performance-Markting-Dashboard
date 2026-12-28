@@ -376,16 +376,18 @@ function round2(v) {
   return isNum(v) ? Math.round(v * 100) / 100 : v;
 }
 
+/* sharePct = the source's CRM leads ÷ all CRM leads, the same count for every source. Meta's WhatsApp conversations are a figure of their own
+   (leads / metaLeads of the WhatsApp row, dataSource "meta": the app reads the row by these) and never go into a share. WhatsApp's share is
+   N/A when Meta reports conversations but no CRM lead is recognised as WhatsApp: missing, not 0. */
 function buildSourceRows(bucketMap, wonOn, metaWaCount) {
   const waLeads = isNum(metaWaCount) && metaWaCount > 0 ? metaWaCount : 0;
-  const volOf = (key) => key === "whatsapp" ? waLeads : ((bucketMap[key] && bucketMap[key].crm) || 0);
-  const totalVol = SOURCE_BUCKETS.reduce((s, b) => s + volOf(b.key), 0);
+  const totalCrm = SOURCE_BUCKETS.reduce((s, b) => s + ((bucketMap[b.key] && bucketMap[b.key].crm) || 0), 0);
   return SOURCE_BUCKETS
     .filter((b) => b.key !== "other" || ((bucketMap[b.key] && bucketMap[b.key].crm) || 0) > 0)
     .map((b) => {
       const o = bucketMap[b.key] || { crm: 0, ql: 0, junk: 0, won: 0, raw: new Set() };
       const isWa = b.key === "whatsapp";
-      const leads = round2(volOf(b.key));
+      const leads = isWa ? round2(waLeads) : o.crm;
       return {
         key: b.key,
         label: b.label,
@@ -396,7 +398,7 @@ function buildSourceRows(bucketMap, wonOn, metaWaCount) {
         ql: o.ql,
         junk: o.junk,
         won: wonOn ? o.won : null,
-        sharePct: totalVol > 0 ? round4(leads / totalVol) : null,
+        sharePct: isWa && !o.crm && waLeads > 0 ? null : round4(div(o.crm, totalCrm)),
         qlRate: round4(div(o.ql, o.crm)),
         junkRate: round4(div(o.junk, o.crm)),
         rawSources: Array.from(o.raw).slice(0, 5)
@@ -407,7 +409,7 @@ function buildSourceRows(bucketMap, wonOn, metaWaCount) {
 /* ---------- the Android app: one call with everything its dashboard shows ----------
    Meta / CRM rows are read once; qualified and junk come from each lead's status with the dashboard's rule (statusKinder), so the
    phone shows what the website shows. Counts and names of brands / campaigns / statuses / sources only: no lead names, phones or emails.
-   WhatsApp contribution is taken from Meta Ads conversations/leads; Lead form & Landing page come from CRM leads. */
+   Source shares are all of CRM leads; Meta's WhatsApp conversations are given beside them as a separate count. */
 async function mobile(S, opt) {
   const days = Math.round(Number(opt.days) || 0);   // "last N days" in the workspace's time zone (the phone's own date may differ)
   const R = days > 0 && !opt.from ? range(addDays(istDay(0), -(Math.min(MAX_DAYS, days) - 1)), istDay(0)) : range(opt.from, opt.to), kind = statusKinder(S);
@@ -462,7 +464,7 @@ async function mobile(S, opt) {
   return { from: R.from, to: R.to, maxDays: MAX_DAYS, brand: opt.brand || "", listedBrands: (S.brands || []).slice(), salesConfigured: P.salesConfigured,
     total: P.total, brands: P.brands, outsideListedBrands: P.outsideListedBrands, campaigns: P.campaigns.filter((c) => c.spend > 0 || c.crm > 0).sort((a, b) => b.spend - a.spend || b.crm - a.crm),
     trend: T.rows, statuses: statuses.slice(0, 40), sources, sourcesByBrand, lastSync: { meta: metaSync, crm: crmSync },
-    definitions: DEFINITIONS + " Junk = not-qualified statuses (Settings › QL statuses). Qualified and junk follow each lead's current status. Sources: Lead form and Landing page come from CRM leads; WhatsApp contribution comes from Meta Ads conversations/leads." };
+    definitions: DEFINITIONS + " Junk = not-qualified statuses (Settings › QL statuses). Qualified and junk follow each lead's current status. Source shares = the source's CRM leads ÷ all CRM leads; the WhatsApp conversations / leads count from Meta Ads is separate and not part of the shares." };
 }
 
 async function signalHealth(S, days) {
@@ -676,6 +678,9 @@ async function targetReport(S, opt) {
   const totalMtdCpl = div(mtdS, mtdA);
   const totalCplAch = commonTCpl !== null && isNum(totalMtdCpl) && totalMtdCpl > 0 ? commonTCpl / totalMtdCpl : null;
   const totalProj = daysElapsed > 0 ? (mtdA / daysElapsed) * daysInMonth : null;
+  // pace compares like with like: only the brands that have a monthly lead target
+  const mtdAForPace = sumField((r) => r.monthlyLeadTarget !== null ? r.mtd.leadAchieved : null);
+  const paceProj = mtdAForPace !== null ? (mtdAForPace / daysElapsed) * daysInMonth : null;
 
   const total = {
     brand: opt.brand || "Total",
@@ -686,7 +691,7 @@ async function targetReport(S, opt) {
     actualMtdCpl: isNum(totalMtdCpl) ? round2(totalMtdCpl) : null,
     cplAchPct: round4(totalCplAch),
     projectedMonthLeads: isNum(totalProj) ? round2(totalProj) : null,
-    leadPacePct: mLeadTgtSum !== null && isNum(totalProj) ? round4(totalProj / mLeadTgtSum) : null,
+    leadPacePct: round4(div(paceProj, mLeadTgtSum)),
     ftd: {
       leadTarget: ftdT !== null ? round2(ftdT) : null,
       leadAchieved: round2(ftdA),

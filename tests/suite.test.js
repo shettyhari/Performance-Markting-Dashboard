@@ -202,7 +202,7 @@ test("Android APK: downloads/qlarity-android.apk on the website is found (Vercel
   } finally { global.fetch = of; if (app !== undefined) process.env.APP_URL = app; if (apk !== undefined) process.env.ANDROID_APK_URL = apk; }
 });
 
-test("mobile sources: Lead form & Landing page from CRM, WhatsApp contribution from Meta Ads", async () => {
+test("mobile sources: every share is of CRM leads; Meta's WhatsApp count stays separate, N/A when the CRM has none", async () => {
   assert.strictEqual(U.sourceBucketOf({ lead_source: "Facebook", campaign: "Nexus | Leads" }, "actions:lead"), "leadform");
   assert.strictEqual(U.sourceBucketOf({ lead_source: "Facebook", campaign: "Nexus | LP | Leads" }, "actions:lead"), "landing");
   assert.strictEqual(U.sourceBucketOf({ lead_source: "WhatsApp Cloud API", campaign: "" }, ""), "whatsapp");
@@ -233,15 +233,20 @@ test("mobile sources: Lead form & Landing page from CRM, WhatsApp contribution f
     const all = await U.mobile(S0, { from: d(-2), to: d(0) });
     const byKey = (arr) => Object.fromEntries(arr.map((s) => [s.key, s]));
     const sa = byKey(all.sources);
-    // Total volume = 2 (leadform CRM) + 1 (landing CRM) + 2 (whatsapp Meta) = 5
-    assert.strictEqual(sa.leadform.dataSource, "crm"); assert.strictEqual(sa.leadform.leads, 2); assert.strictEqual(sa.leadform.sharePct, 0.4);
-    assert.strictEqual(sa.landing.dataSource, "crm"); assert.strictEqual(sa.landing.leads, 1); assert.strictEqual(sa.landing.sharePct, 0.2);
-    assert.strictEqual(sa.whatsapp.dataSource, "meta"); assert.strictEqual(sa.whatsapp.leads, 2); assert.strictEqual(sa.whatsapp.crm, 1); assert.strictEqual(sa.whatsapp.sharePct, 0.4);
+    // CRM leads = 2 (lead form) + 1 (landing page) + 1 (WhatsApp) = 4; Meta's 2 conversations are not in the shares
+    assert.strictEqual(sa.leadform.dataSource, "crm"); assert.strictEqual(sa.leadform.leads, 2); assert.strictEqual(sa.leadform.sharePct, 0.5);
+    assert.strictEqual(sa.landing.dataSource, "crm"); assert.strictEqual(sa.landing.leads, 1); assert.strictEqual(sa.landing.sharePct, 0.25);
+    assert.strictEqual(sa.whatsapp.dataSource, "meta"); assert.strictEqual(sa.whatsapp.leads, 2); assert.strictEqual(sa.whatsapp.crm, 1); assert.strictEqual(sa.whatsapp.metaLeads, 2); assert.strictEqual(sa.whatsapp.sharePct, 0.25);
+    assert.strictEqual(all.sources.reduce((s, x) => s + x.sharePct, 0), 1);
 
     const coastalOnly = await U.mobile(S0, { from: d(-2), to: d(0), brand: "Coastal" });
     const sc = byKey(coastalOnly.sources);
     assert.strictEqual(sc.whatsapp.leads, 2); assert.strictEqual(sc.whatsapp.sharePct, 1);
     assert.strictEqual(all.sourcesByBrand.length, 2);
+    // Meta conversations for a brand whose CRM leads are never recognised as WhatsApp: N/A, not 0%
+    metaWithWa.push({ brand: "Nexus", campaign: "Nexus | Chat", adset: "", ad: "", day: d(-1), spend: 100, results: 7, result_indicator: "Messaging conversations started", impressions: 100, clicks: 5 });
+    const sn = byKey((await U.mobile(S0, { from: d(-2), to: d(0), brand: "Nexus" })).sources);
+    assert.strictEqual(sn.whatsapp.metaLeads, 7); assert.strictEqual(sn.whatsapp.crm, 0); assert.strictEqual(sn.whatsapp.sharePct, null);
   } finally {
     global.fetch = prevFetch;
   }
@@ -283,6 +288,14 @@ test("targetReport: FTD & MTD target vs achieved follow Master Report math and k
   assert.strictEqual(rep.outsideListedBrands.ftdSpend, 300);
   assert.strictEqual(rep.total.ftd.leadTarget, nx.ftd.leadTarget);
   assert.strictEqual(rep.total.ftd.leadAchPct, nx.ftd.leadAchPct, "total ach% excludes brands without targets");
+  // Coastal has Meta leads but no target: in the projected leads, not in the pace against the target
+  const pre = { leads: [], meta: [{ brand: "Nexus", campaign: "Nexus | Leads", day: cutoff, spend: 100, results: 20, result_indicator: "actions:lead" },
+    { brand: "Coastal", campaign: "Coastal | Leads", day: cutoff, spend: 100, results: 30, result_indicator: "actions:lead" }] };
+  const rp = await U.targetReport(S, { day: cutoff, pre }), np = rp.brands.find((b) => b.brand === "Nexus");
+  assert.ok(rp.total.projectedMonthLeads > np.projectedMonthLeads);
+  assert.strictEqual(rp.total.leadPacePct, np.leadPacePct, "total pace excludes brands without targets");
+  const none = await U.targetReport(Object.assign({}, S, { report: {} }), { day: cutoff, pre });
+  assert.strictEqual(none.total.leadPacePct, null);
 });
 
 (async () => {
