@@ -27,6 +27,10 @@
 
     <string name="campaigns_add">Add campaign row</string>
     <string name="campaigns_search_hint">Search campaigns or accounts</string>
+    <string name="campaigns_search_adsets_hint">Search ad sets</string>
+    <string name="campaigns_search_ads_hint">Search ads</string>
+    <string name="campaigns_tap_for_adsets">Tap for ad sets</string>
+    <string name="campaigns_tap_for_ads">Tap for ads</string>
 
     <string name="settings_workspace">Workspace</string>
     <string name="settings_ql_statuses">QL &amp; Sale statuses</string>

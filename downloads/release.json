@@ -4,9 +4,9 @@
   "versionName": "1.1",
   "fileName": "qlarity-android.apk",
   "downloadUrl": "/downloads/qlarity-android.apk",
-  "fileSizeBytes": 23481313,
-  "updatedAt": "2026-12-25T07:51:24.308Z",
-  "releaseNotes": "Replaced Overview tab with real-time MTD & FTD Target vs Achieved reports (leads, CPL, budget, CRM sync, brand comparison, auto-refresh every 60s), plus in-app Check update APK installer and Meta Ads WhatsApp contribution on Sources.",
+  "fileSizeBytes": 23581277,
+  "updatedAt": "2026-12-29T12:48:08.336Z",
+  "releaseNotes": "Added Campaign -> Ad Set -> Ad drill-down on the Campaigns tab (spend, Meta leads, CRM, QL, Junk, QL %, CPL, CPQL, CTR, Won, search, sort & breadcrumbs), alongside real-time MTD & FTD Targets, Check update APK installer, and Meta Ads WhatsApp contribution on Sources.",
   "features": [
     "Live workspace sync",
     "Brand-wise performance & qualification",

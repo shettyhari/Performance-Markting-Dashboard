@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -50,6 +51,7 @@ import com.example.data.model.AdRowEntity
 import com.example.data.remote.LiveDashboard
 import com.example.domain.AnalyticsSnapshot
 import com.example.domain.QlarityFormat
+import com.example.ui.LiveUiState
 import com.example.ui.QlarityUiState
 import com.example.ui.components.KpiTile
 import com.example.ui.components.QlarityCard
@@ -61,7 +63,14 @@ import java.time.LocalDate
 fun CampaignsScreen(
     uiState: QlarityUiState,
     snapshot: AnalyticsSnapshot,
+    liveState: LiveUiState,
     liveDashboard: LiveDashboard?,
+    onOpenCampaignDrill: (String) -> Unit,
+    onOpenAdsetDrill: (String) -> Unit,
+    onDrillBack: () -> Unit,
+    onDrillBackToCampaigns: () -> Unit,
+    onDrillBackToAdsets: () -> Unit,
+    onRetryDrill: () -> Unit,
     onSaveAdRow: (AdRowEntity) -> Unit,
     onToggleExcluded: (AdRowEntity) -> Unit,
     onDeleteAdRow: (Int) -> Unit,
@@ -70,6 +79,28 @@ fun CampaignsScreen(
 ) {
     val sem = QlarityThemeExtras.semantic
     val sym = if (liveDashboard != null) QlarityFormat.symbolFor(liveDashboard.currency) else snapshot.workspace.currencySymbol
+
+    if (liveDashboard != null && !liveState.drillCampaign.isNullOrBlank()) {
+        val activeDrill = if (liveState.drillAdset != null) liveState.drillAds else liveState.drillAdsets
+        LiveCampaignDrillView(
+            campaignName = liveState.drillCampaign,
+            adsetName = liveState.drillAdset,
+            dateRangeLabel = "${liveDashboard.from} – ${liveDashboard.to}",
+            crmName = liveDashboard.crmName,
+            currencySymbol = sym,
+            result = activeDrill,
+            busy = liveState.drillBusy,
+            error = liveState.drillError,
+            onSelectAdset = onOpenAdsetDrill,
+            onBack = onDrillBack,
+            onBackToCampaigns = onDrillBackToCampaigns,
+            onBackToAdsets = onDrillBackToAdsets,
+            onRetry = onRetryDrill,
+            modifier = modifier
+        )
+        return
+    }
+
     var query by remember { mutableStateOf("") }
     var channelFilter by remember { mutableStateOf("All") }
     var showAddDialog by remember { mutableStateOf(false) }
@@ -164,7 +195,13 @@ fun CampaignsScreen(
                     }
                 } else {
                     items(liveCampaigns, key = { "${it.brand}|${it.campaign}" }) { c ->
-                        QlarityCard {
+                        val canDrill = c.campaign.isNotBlank()
+                        QlarityCard(
+                            onClick = if (canDrill) { { onOpenCampaignDrill(c.campaign) } } else null,
+                            modifier = Modifier.testTag(
+                                "live_campaign_card_${c.campaign.lowercase().replace(Regex("[^a-z0-9]+"), "_")}"
+                            )
+                        ) {
                             Column {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -182,7 +219,20 @@ fun CampaignsScreen(
                                         )
                                     }
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    StatusPill(stringResource(R.string.live_badge), sem.good, sem.goodSoft)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        StatusPill(stringResource(R.string.live_badge), sem.good, sem.goodSoft)
+                                        if (canDrill) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                contentDescription = stringResource(R.string.campaigns_tap_for_adsets),
+                                                tint = sem.muted,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
                                 }
                                 HorizontalDivider(color = sem.border, modifier = Modifier.padding(vertical = 10.dp))
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -200,11 +250,28 @@ fun CampaignsScreen(
                                     }
                                 }
                                 Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = "CPL ${QlarityFormat.currencyExact(c.cpl, sym)} · CTR ${QlarityFormat.pct(c.ctr?.times(100.0))} · Impressions ${QlarityFormat.int(c.impressions)}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = sem.muted
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "CPL ${QlarityFormat.currencyExact(c.cpl, sym)} · CTR ${QlarityFormat.pct(c.ctr?.times(100.0))} · Imp ${QlarityFormat.int(c.impressions)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = sem.muted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (canDrill) {
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = stringResource(R.string.campaigns_tap_for_adsets),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

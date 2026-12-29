@@ -8,6 +8,7 @@ import com.example.data.remote.AppReleaseInfo
 import com.example.data.remote.AppUpdateInstaller
 import com.example.data.remote.LiveApiException
 import com.example.data.remote.LiveDashboard
+import com.example.data.remote.LiveDrillResult
 import com.example.data.remote.LiveSessionStore
 import com.example.data.remote.LiveTargetReport
 import com.example.data.remote.LiveWorkspace
@@ -68,7 +69,13 @@ data class LiveUiState(
     val needsInstallPermission: Boolean = false,
     val latestRelease: AppReleaseInfo? = null,
     val updateAvailable: Boolean = false,
-    val updateMessage: String? = null
+    val updateMessage: String? = null,
+    val drillCampaign: String? = null,
+    val drillAdset: String? = null,
+    val drillAdsets: LiveDrillResult? = null,
+    val drillAds: LiveDrillResult? = null,
+    val drillBusy: Boolean = false,
+    val drillError: String? = null
 )
 
 class LiveViewModel(app: Application) : AndroidViewModel(app) {
@@ -79,6 +86,7 @@ class LiveViewModel(app: Application) : AndroidViewModel(app) {
     val state: StateFlow<LiveUiState> = _state.asStateFlow()
     private var loadJob: Job? = null
     private var targetsJob: Job? = null
+    private var drillJob: Job? = null
     private var updateJob: Job? = null
     private var pendingInstallAfterPermission: Boolean = false
 
@@ -145,6 +153,7 @@ class LiveViewModel(app: Application) : AndroidViewModel(app) {
     fun pickWorkspace(ws: LiveWorkspace) {
         store.saveWorkspace(ws.id)
         targetsJob?.cancel()
+        drillJob?.cancel()
         _state.update {
             it.copy(
                 workspace = ws,
@@ -154,6 +163,12 @@ class LiveViewModel(app: Application) : AndroidViewModel(app) {
                 targetReport = null,
                 targetsCutoffDay = null,
                 targetsError = null,
+                drillCampaign = null,
+                drillAdset = null,
+                drillAdsets = null,
+                drillAds = null,
+                drillBusy = false,
+                drillError = null,
                 error = null
             )
         }
@@ -164,7 +179,21 @@ class LiveViewModel(app: Application) : AndroidViewModel(app) {
     fun changeWorkspace() {
         loadJob?.cancel()
         targetsJob?.cancel()
-        _state.update { it.copy(phase = LivePhase.PICK_WORKSPACE, busy = false, targetsBusy = false, error = null) }
+        drillJob?.cancel()
+        _state.update {
+            it.copy(
+                phase = LivePhase.PICK_WORKSPACE,
+                busy = false,
+                targetsBusy = false,
+                drillBusy = false,
+                drillCampaign = null,
+                drillAdset = null,
+                drillAdsets = null,
+                drillAds = null,
+                drillError = null,
+                error = null
+            )
+        }
     }
 
     fun selectRange(r: LiveRange) {
@@ -189,7 +218,18 @@ class LiveViewModel(app: Application) : AndroidViewModel(app) {
 
     fun selectBrand(b: String?) {
         if (b == _state.value.brand) return
-        _state.update { it.copy(brand = b) }
+        drillJob?.cancel()
+        _state.update {
+            it.copy(
+                brand = b,
+                drillCampaign = null,
+                drillAdset = null,
+                drillAdsets = null,
+                drillAds = null,
+                drillBusy = false,
+                drillError = null
+            )
+        }
         load()
         loadTargets()
     }
@@ -239,9 +279,109 @@ class LiveViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun openCampaignDrill(campaign: String) {
+        val cleanName = campaign.trim()
+        if (cleanName.isBlank()) return
+        _state.update {
+            it.copy(
+                drillCampaign = cleanName,
+                drillAdset = null,
+                drillAdsets = null,
+                drillAds = null,
+                drillError = null
+            )
+        }
+        loadDrill(campaign = cleanName, adset = null)
+    }
+
+    fun openAdsetDrill(adset: String) {
+        val camp = _state.value.drillCampaign ?: return
+        _state.update {
+            it.copy(
+                drillAdset = adset,
+                drillAds = null,
+                drillError = null
+            )
+        }
+        loadDrill(campaign = camp, adset = adset)
+    }
+
+    fun backFromDrill() {
+        drillJob?.cancel()
+        val s = _state.value
+        if (s.drillAdset != null) {
+            _state.update { it.copy(drillAdset = null, drillAds = null, drillBusy = false, drillError = null) }
+        } else {
+            _state.update { it.copy(drillCampaign = null, drillAdsets = null, drillAds = null, drillBusy = false, drillError = null) }
+        }
+    }
+
+    fun closeDrill() {
+        drillJob?.cancel()
+        _state.update {
+            it.copy(
+                drillCampaign = null,
+                drillAdset = null,
+                drillAdsets = null,
+                drillAds = null,
+                drillBusy = false,
+                drillError = null
+            )
+        }
+    }
+
+    fun retryDrill() {
+        val s = _state.value
+        val camp = s.drillCampaign ?: return
+        loadDrill(campaign = camp, adset = s.drillAdset)
+    }
+
+    private fun loadDrill(campaign: String, adset: String?) {
+        val token = store.token ?: return
+        val ws = _state.value.workspace ?: return
+        val d = _state.value.data
+        val from = d?.from?.takeIf { it.isNotBlank() } ?: return
+        val to = d.to.takeIf { it.isNotBlank() } ?: return
+        val activeBrand = _state.value.brand
+        drillJob?.cancel()
+        _state.update { it.copy(drillBusy = true, drillError = null) }
+        drillJob = viewModelScope.launch {
+            try {
+                val res = api.campaignDrill(
+                    token = token,
+                    workspaceId = ws.id,
+                    from = from,
+                    to = to,
+                    campaign = campaign,
+                    adset = adset,
+                    brand = activeBrand
+                )
+                _state.update {
+                    if (adset == null) it.copy(drillBusy = false, drillAdsets = res, drillError = null)
+                    else it.copy(drillBusy = false, drillAds = res, drillError = null)
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                val apiEx = e as? LiveApiException
+                if (apiEx?.status == 401) {
+                    handle(apiEx)
+                } else {
+                    _state.update {
+                        it.copy(
+                            drillBusy = false,
+                            drillError = apiEx?.message ?: "Couldn't load ${if (adset == null) "ad set" else "ad"} breakdown."
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     fun refresh() {
         load()
         loadTargets()
+        val s = _state.value
+        if (s.drillCampaign != null) loadDrill(s.drillCampaign, s.drillAdset)
     }
 
     /** Checks the web app server for a newer APK release; when triggered from Check update, downloads and installs it automatically. */
@@ -465,6 +605,7 @@ class LiveViewModel(app: Application) : AndroidViewModel(app) {
     fun signOut() {
         loadJob?.cancel()
         targetsJob?.cancel()
+        drillJob?.cancel()
         updateJob?.cancel()
         pendingInstallAfterPermission = false
         store.clear()
@@ -485,6 +626,15 @@ class LiveViewModel(app: Application) : AndroidViewModel(app) {
                     api.dashboard(token, ws.id, s.range.days, s.brand)
                 }
                 _state.update { it.copy(busy = false, data = d, loadedAtMs = System.currentTimeMillis()) }
+                val activeDrillCamp = _state.value.drillCampaign
+                val activeDrillAdset = _state.value.drillAdset
+                if (activeDrillCamp != null) {
+                    val prevFrom = if (activeDrillAdset == null) _state.value.drillAdsets?.from else _state.value.drillAds?.from
+                    val prevTo = if (activeDrillAdset == null) _state.value.drillAdsets?.to else _state.value.drillAds?.to
+                    if (prevFrom != d.from || prevTo != d.to) {
+                        loadDrill(activeDrillCamp, activeDrillAdset)
+                    }
+                }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 handle(e as? LiveApiException ?: LiveApiException("Couldn't read Qlarity's answer. Try again."))

@@ -298,6 +298,63 @@ test("targetReport: FTD & MTD target vs achieved follow Master Report math and k
   assert.strictEqual(none.total.leadPacePct, null);
 });
 
+test("campaignDrill: adset-level and ad-level metrics, qualification, excluded campaigns, and (Not set) buckets", async () => {
+  const pre = {
+    meta: [
+      { brand: "Nexus", campaign: "Nexus | Leads", adset: "Lookalike 2%", ad: "Video A", day: d(-1), spend: 600, results: 6, result_indicator: "actions:lead", impressions: 6000, clicks: 60 },
+      { brand: "Nexus", campaign: "Nexus | Leads", adset: "Lookalike 2%", ad: "Static B", day: d(-1), spend: 400, results: 4, result_indicator: "actions:lead", impressions: 4000, clicks: 40 },
+      { brand: "Nexus", campaign: "Nexus | Leads", adset: "Broad", ad: "Carousel C", day: d(-1), spend: 500, results: 5, result_indicator: "actions:lead", impressions: 5000, clicks: 50 },
+      { brand: "Nexus", campaign: "Nexus | Leads", adset: "", ad: "Legacy D", day: d(-1), spend: 200, results: 2, result_indicator: "actions:lead", impressions: 1000, clicks: 10 },
+      { brand: "Nexus", campaign: "Nexus | Traffic", adset: "Retarget", ad: "Banner", day: d(-1), spend: 300, results: 90, result_indicator: "actions:landing_page_view", impressions: 3000, clicks: 90 }
+    ],
+    leads: [
+      { lead_id: "D1", created_on: ts(-1), campaign: "Nexus | Leads", adset: "Lookalike 2%", ad: "Video A", status: "Interested", brand: "Nexus" },
+      { lead_id: "D2", created_on: ts(-1), campaign: "Nexus | Leads", adset: "Lookalike 2%", ad: "Video A", status: "Not interested", brand: "Nexus" },
+      { lead_id: "D3", created_on: ts(-1), campaign: "Nexus | Leads", adset: "Lookalike 2%", ad: "Static B", status: "Booked", brand: "Nexus" },
+      { lead_id: "D4", created_on: ts(-1), campaign: "Nexus | Leads", adset: "Broad", ad: "Carousel C", status: "New Lead", brand: "Nexus" }
+    ]
+  };
+  const S = Object.assign({}, S0, { wonStatuses: ["booked"], dealValue: { Nexus: 10000 } });
+  const adsetsRes = await U.campaignDrill(S, { from: d(-2), to: d(0), campaign: "Nexus | Leads", pre });
+  assert.strictEqual(adsetsRes.level, "adset");
+  assert.strictEqual(adsetsRes.rows.length, 3);
+  assert.strictEqual(adsetsRes.total.spend, 1700);
+  assert.strictEqual(adsetsRes.total.crm, 4);
+  assert.strictEqual(adsetsRes.total.ql, 2);
+  assert.strictEqual(adsetsRes.total.junk, 1);
+  assert.strictEqual(adsetsRes.total.won, 1);
+
+  const lal = adsetsRes.rows.find((r) => r.adset === "Lookalike 2%");
+  assert.strictEqual(lal.spend, 1000);
+  assert.strictEqual(lal.adCount, 2);
+  assert.strictEqual(lal.crm, 3);
+  assert.strictEqual(lal.ql, 2);
+  assert.strictEqual(lal.junk, 1);
+  assert.strictEqual(lal.cpl, 100);
+  assert.strictEqual(lal.cpql, 500);
+
+  const notSet = adsetsRes.rows.find((r) => r.adset === "(Not set)");
+  assert.strictEqual(notSet.spend, 200);
+
+  const adsRes = await U.campaignDrill(S, { from: d(-2), to: d(0), campaign: "Nexus | Leads", adset: "Lookalike 2%", pre });
+  assert.strictEqual(adsRes.level, "ad");
+  assert.strictEqual(adsRes.rows.length, 2);
+  const vidA = adsRes.rows.find((r) => r.ad === "Video A");
+  assert.strictEqual(vidA.spend, 600);
+  assert.strictEqual(vidA.crm, 2);
+  assert.strictEqual(vidA.ql, 1);
+  assert.strictEqual(vidA.junk, 1);
+  assert.strictEqual(vidA.cpql, 600);
+
+  const notSetAds = await U.campaignDrill(S, { from: d(-2), to: d(0), campaign: "Nexus | Leads", adset: "(Not set)", pre });
+  assert.strictEqual(notSetAds.rows.length, 1);
+  assert.strictEqual(notSetAds.rows[0].ad, "Legacy D");
+
+  const exclRes = await U.campaignDrill(S, { from: d(-2), to: d(0), campaign: "Nexus | Traffic", pre });
+  assert.strictEqual(exclRes.total.spend, 300);
+  assert.strictEqual(exclRes.total.metaLeads, 0, "excluded campaign keeps spend but excludes results");
+});
+
 (async () => {
   for (const [name, fn] of tests) {
     try { await DB.withOrg(ORG, fn); passed++; console.log("✓ " + name); } catch (e) { console.log("✗ " + name + "\n   " + e.message); }

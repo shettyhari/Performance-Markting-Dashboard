@@ -741,6 +741,109 @@ async function targetReport(S, opt) {
   };
 }
 
+/* ---------- Campaign → Ad set → Ad drill-down (performance + qualification) ----------
+   Uses the same agreed definitions as performance() and mobile():
+   Meta leads = lead/chat Results (excluded campaigns left out), CRM leads by created day (repeat leads left out),
+   QL = qualified status rule, Junk = not-QL junk statuses, Sale = wonStatuses, ratios from summed totals, null = N/A. */
+async function campaignDrill(S, opt) {
+  opt = opt || {};
+  const days = Math.round(Number(opt.days) || 0);
+  const R = days > 0 && !opt.from ? range(addDays(istDay(0), -(Math.min(MAX_DAYS, days) - 1)), istDay(0)) : range(opt.from, opt.to);
+  const targetCamp = clean(opt.campaign || "");
+  if (!targetCamp) return { from: R.from, to: R.to, campaign: "", adset: null, level: "adset", salesConfigured: wonSet(S).size > 0, total: null, rows: [] };
+  const hasAdset = opt.adset !== undefined && opt.adset !== null;
+  const rawAdset = hasAdset ? String(opt.adset) : null;
+  const targetCampKey = lc(targetCamp);
+  const targetAdsetKey = hasAdset ? (lc(rawAdset) === "(not set)" ? "" : lc(rawAdset)) : null;
+  const level = hasAdset ? "ad" : "adset";
+
+  const brandOf = brander(S), W = wonSet(S), wonOn = W.size > 0;
+  const excl = new Set((S.excludedCampaigns || []).map(lc));
+  const kind = statusKinder(S);
+  const [meta, leads] = opt.pre ? [opt.pre.meta, opt.pre.leads] : await Promise.all([metaRows(R.from, R.to), crmLeads(R.from, R.to)]);
+  const valueOn = Object.keys(S.dealValue || {}).some((b) => dealValue(S, b) !== null);
+
+  const buckets = {};
+  const totalAcc = newAcc("TOTAL");
+  const getBucket = (k, label, adsetLabel) => {
+    if (!buckets[k]) {
+      const o = newAcc(k);
+      o.campaign = targetCamp;
+      o.adset = adsetLabel;
+      if (level === "ad") o.ad = label;
+      else o._ads = new Set();
+      buckets[k] = o;
+    }
+    return buckets[k];
+  };
+  const labelOf = (v) => clean(v) || "(Not set)";
+  const keyOf = (v) => lc(v);
+
+  meta.forEach((r) => {
+    if (lc(r.campaign) !== targetCampKey) return;
+    const b = r.brand || brandOf(r.campaign);
+    if (opt.brand && opt.brand !== b) return;
+    const lead = isLeadInd(r.result_indicator) && !excl.has(targetCampKey) ? Number(r.results) || 0 : 0;
+    const sp = Number(r.spend) || 0, imp = Number(r.impressions) || 0, clicks = Number(r.clicks) || 0;
+    if (level === "ad") {
+      if (keyOf(r.adset) !== targetAdsetKey) return;
+      const o = getBucket(keyOf(r.ad), labelOf(r.ad), labelOf(rawAdset));
+      [totalAcc, o].forEach((t) => { t.spend += sp; t.metaLeads += lead; t.imp += imp; t.clicks += clicks; });
+    } else {
+      const o = getBucket(keyOf(r.adset), labelOf(r.adset), labelOf(r.adset));
+      const adName = clean(r.ad); if (adName) o._ads.add(lc(adName));
+      [totalAcc, o].forEach((t) => { t.spend += sp; t.metaLeads += lead; t.imp += imp; t.clicks += clicks; });
+    }
+  });
+
+  leads.forEach((L) => {
+    if (lc(L.campaign) !== targetCampKey) return;
+    const b = L.brand || brandOf(L.campaign);
+    if (opt.brand && opt.brand !== b) return;
+    const isQl = kind(L.status) === "ql";
+    const isJunk = !isQl && kind(L.status) === "junk";
+    const w = isWon(L.status, W);
+    const v = w ? dealValue(S, b) : null;
+    const apply = (t) => {
+      t.crm++; if (isQl) t.ql++; if (isJunk) t.junk++;
+      if (w) { t.won++; if (v === null) t.revMissing = true; else t.rev = (t.rev || 0) + v; }
+    };
+    if (level === "ad") {
+      if (keyOf(L.adset) !== targetAdsetKey) return;
+      const o = getBucket(keyOf(L.ad), labelOf(L.ad), labelOf(rawAdset));
+      apply(totalAcc); apply(o);
+    } else {
+      const o = getBucket(keyOf(L.adset), labelOf(L.adset), labelOf(L.adset));
+      const adName = clean(L.ad); if (adName) o._ads.add(lc(adName));
+      apply(totalAcc); apply(o);
+    }
+  });
+
+  const fin = (o) => {
+    o.estRevenue = valueOn && wonOn ? (o.won === 0 ? 0 : o.revMissing ? null : o.rev || 0) : null;
+    delete o.rev; delete o.revMissing;
+    if (o._ads) { o.adCount = o._ads.size; delete o._ads; }
+    o.level = level;
+    return round(finish(o, S, wonOn));
+  };
+
+  const rows = Object.values(buckets)
+    .map(fin)
+    .filter((r) => r.spend > 0 || r.metaLeads > 0 || r.crm > 0)
+    .sort((a, b) => (b.spend - a.spend) || (b.crm - a.crm));
+
+  return {
+    from: R.from,
+    to: R.to,
+    campaign: targetCamp,
+    adset: hasAdset ? labelOf(rawAdset) : null,
+    level,
+    salesConfigured: wonOn,
+    total: fin(Object.assign(totalAcc, { campaign: targetCamp, adset: hasAdset ? labelOf(rawAdset) : "" })),
+    rows
+  };
+}
+
 module.exports = { DAY_RE, send, same, sbFetch, sbAll, cronAllowed, orgFromApiKey, loadSettings, clean, lc, sha, phone10, phHash, emHash, isNum, div,
   istDay, addDays, istToMs, range, brander, wonSet, isWon, dealValue, channelOf, channelOfLead, AI_NAMES, MODELS, crmLeads, metaRows, performance, attribution, journey, journeys,
-  findLeads, trend, mobile, targetReport, statusKinder, sourceBucketOf, isMetaWhatsAppRow, signalHealth, DEFINITIONS, inList, inChunks, credits };
+  findLeads, trend, mobile, targetReport, campaignDrill, statusKinder, sourceBucketOf, isMetaWhatsAppRow, signalHealth, DEFINITIONS, inList, inChunks, credits };

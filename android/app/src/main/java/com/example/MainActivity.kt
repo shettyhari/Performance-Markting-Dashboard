@@ -360,7 +360,16 @@ private fun QlarityShell(
                             CampaignsScreen(
                                 uiState = uiState,
                                 snapshot = snap,
+                                liveState = liveState,
                                 liveDashboard = liveState.data,
+                                onOpenCampaignDrill = liveVm::openCampaignDrill,
+                                onOpenAdsetDrill = liveVm::openAdsetDrill,
+                                onDrillBack = liveVm::backFromDrill,
+                                onDrillBackToCampaigns = liveVm::closeDrill,
+                                onDrillBackToAdsets = {
+                                    if (liveState.drillAdset != null) liveVm.backFromDrill()
+                                },
+                                onRetryDrill = liveVm::retryDrill,
                                 onSaveAdRow = vm::saveAdRow,
                                 onToggleExcluded = vm::toggleAdRowExcluded,
                                 onDeleteAdRow = vm::deleteAdRow,

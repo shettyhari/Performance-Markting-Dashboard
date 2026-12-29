@@ -582,6 +582,48 @@ class QlarityLiveApi(private val baseUrl: String = QLARITY_BASE_URL) {
         cpl = o.num("cpl")
     )
 
+    /**
+     * Fetches adset-level (when adset == null) or ad-level (when adset != null) performance & qualification
+     * for one campaign. Uses /api/suite?op=campaign-drill when available, falling back seamlessly to
+     * RLS-scoped PostgREST queries on meta_ad_rows + crm_leads + org_settings.
+     */
+    suspend fun campaignDrill(
+        token: String,
+        workspaceId: String,
+        from: String,
+        to: String,
+        campaign: String,
+        adset: String? = null,
+        brand: String? = null
+    ): LiveDrillResult {
+        val headers = mapOf("authorization" to "Bearer $token", "x-org-id" to workspaceId)
+        val q = StringBuilder("$baseUrl/api/suite?op=campaign-drill")
+            .append("&from=").append(CampaignDrillSupport.enc(from))
+            .append("&to=").append(CampaignDrillSupport.enc(to))
+            .append("&campaign=").append(CampaignDrillSupport.enc(campaign))
+        if (adset != null) q.append("&adset=").append(CampaignDrillSupport.enc(adset))
+        if (!brand.isNullOrBlank()) q.append("&brand=").append(CampaignDrillSupport.enc(brand))
+        try {
+            val json = request(q.toString(), "GET", null, headers) as? JSONObject
+                ?: throw LiveApiException("The server sent an empty breakdown.")
+            return CampaignDrillSupport.parseDrillResult(json)
+        } catch (e: LiveApiException) {
+            val isLegacyMissingOp = e.status == 400 || e.status == 404
+            if (!isLegacyMissingOp) throw e
+        }
+        val api = ensureApiUrl()
+        return CampaignDrillSupport.fetchFallback(
+            apiUrl = api,
+            headers = headers,
+            from = from,
+            to = to,
+            campaign = campaign,
+            adset = adset,
+            brand = brand,
+            getJson = { url, hdrs -> request(url, "GET", null, hdrs) }
+        )
+    }
+
     private fun parseDashboard(o: JSONObject): LiveDashboard {
         val ws = o.optJSONObject("workspace") ?: JSONObject()
         val sync = o.optJSONObject("lastSync") ?: JSONObject()
